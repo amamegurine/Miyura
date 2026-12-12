@@ -25,7 +25,14 @@ The test suite compares against golden data in `tests/data/golden_v1/`. `tools/x
 
 Both libraries have a C11 ABI with opaque handles, size-prefixed structs and error codes. `miyura.dll` links the kernel statically, so a host integration ships `miyura.dll` and the preset JSON from `rig/presets/`. Use `miyura_kernel.dll` directly if you build solver models yourself. The solver works in a right-handed, +Y-up space measured in meters; when going through the rig, `miyura_rig_set_host_convention` converts from the host's conventions. Comments in the public headers are currently in Chinese.
 
-Host plugins are developed separately and are not part of this repository.
+## Host plugins
+
+| Path | Host | License |
+|---|---|---|
+| [`hosts/blender/`](hosts/blender/) | Blender 4.4 or later: add-on with live viewport preview and offline baking to keyframes | GPL-3.0-or-later |
+| [`hosts/ue5/`](hosts/ue5/) | Unreal Engine 5.8: AnimGraph node plugin, plus a test project | MPL-2.0 |
+
+Both plugins are thin layers. They read and write host data and draw the UI; all solving happens in `miyura.dll`. Each directory has its own README with build and install steps.
 
 ## Building
 
@@ -66,6 +73,7 @@ tools\xplat_check.cmd build\msvc\Release build\clang build\xplat
 | `rig/tools/`, `rig/TEST_VECTORS.md` | Independent derivation of the rig test vectors |
 | `schemas/` | JSON Schema for `.miyura` files |
 | `examples/` | Example `.miyura` files |
+| `hosts/blender/`, `hosts/ue5/` | Host plugins |
 | `tests/` | Tests and golden data |
 | `tools/` | Build script, FMA check, cross-compiler check, generators |
 
@@ -102,6 +110,8 @@ Calling an earlier modeling step again invalidates the results of the later ones
 | `src/`, `rig/src/`, `rig/bench/`, `rig/tools/`, `tests/`, `tools/`, `CMakeLists.txt` | MPL-2.0 |
 | `include/miyura/`, `rig/include/miyura_rig/`, `schemas/`, `examples/`, `rig/presets/` | MIT |
 | `rig/src/casefold_cs_table.inc` | MPL-2.0 AND Unicode-3.0 |
+| `hosts/blender/` | GPL-3.0-or-later |
+| `hosts/ue5/` | MPL-2.0 |
 | `README*.md`, `COPYRIGHT.md` | CC-BY-4.0 |
 
 Source files carry SPDX headers, and `REUSE.toml` covers the rest. See [COPYRIGHT.md](COPYRIGHT.md) and [LICENSES/](LICENSES/).

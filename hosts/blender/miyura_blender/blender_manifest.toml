@@ -1,0 +1,17 @@
+schema_version = "1.0.0"
+
+id = "miyura_blender"
+version = "0.1.1"
+name = "Miyura Rig"
+tagline = "头发与裙摆二次运动：实时预览与离线烘焙（Blender 4.4+）"
+maintainer = "amamegurine"
+type = "add-on"
+
+tags = ["Animation"]
+
+blender_version_min = "4.4.0"
+license = ["SPDX:GPL-3.0-or-later"]
+platforms = ["windows-x64"]
+
+[permissions]
+files = "复制并加载扩展内置的物理求解库（miyura.dll）至系统临时目录"

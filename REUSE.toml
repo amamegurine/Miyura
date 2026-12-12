@@ -23,3 +23,22 @@ path = [".gitignore", ".gitattributes", "REUSE.toml"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 amamegurine"
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["hosts/blender/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 amamegurine"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["hosts/ue5/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 amamegurine"
+SPDX-License-Identifier = "MPL-2.0"
+
+# Host READMEs: CC-BY-4.0 (last matching annotation wins)
+[[annotations]]
+path = ["hosts/blender/README.md", "hosts/ue5/README.md"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 amamegurine"
+SPDX-License-Identifier = "CC-BY-4.0"

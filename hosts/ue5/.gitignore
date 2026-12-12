@@ -1,0 +1,7 @@
+# 二进制与构建产物不进 git：由 tools/build_ue5_plugin.cmd 从 build/msvc/Release 与 rig/ 复制
+MiyuraUE/Binaries/
+MiyuraUE/Intermediate/
+MiyuraUE/Source/ThirdParty/MiyuraRig/bin/
+MiyuraUE/Source/ThirdParty/MiyuraRig/lib/
+MiyuraUE/Source/ThirdParty/MiyuraRig/include/
+MiyuraUE/Resources/Presets/

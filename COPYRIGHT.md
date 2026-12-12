@@ -9,7 +9,9 @@ Copyright (c) 2026 amamegurine
 | `src/`, `rig/src/`, `rig/bench/`, `rig/tools/`, `tests/`, `tools/`, `CMakeLists.txt` | MPL-2.0 |
 | `include/miyura/`, `rig/include/miyura_rig/`, `schemas/`, `examples/`, `rig/presets/` | MIT |
 | `rig/src/casefold_cs_table.inc` | MPL-2.0 AND Unicode-3.0 |
-| `README.md`, `README.zh-CN.md`, `README.ja.md`, `COPYRIGHT.md` | CC-BY-4.0 |
+| `hosts/blender/` | GPL-3.0-or-later |
+| `hosts/ue5/` | MPL-2.0 |
+| `README.md`, `README.zh-CN.md`, `README.ja.md`, `COPYRIGHT.md`, `hosts/*/README.md` | CC-BY-4.0 |
 
 Source files carry SPDX headers (`SPDX-FileCopyrightText`, `SPDX-License-Identifier`). Files that cannot hold comments, such as presets, examples and test data, are declared in `REUSE.toml`. The license texts are in `LICENSES/`.
 
@@ -18,6 +20,8 @@ MPL-2.0 applies per file. If you distribute a modified version of an MPL-2.0 fil
 The headers, schema, examples and presets are MIT so that other tools can read and write `.miyura` files and use the C ABI without restriction.
 
 `rig/src/casefold_cs_table.inc` is generated from the Unicode 15.1.0 `CaseFolding.txt` and is also covered by the Unicode License.
+
+The Blender add-on in `hosts/blender/` is GPL-3.0-or-later, as Blender add-ons are. Its package bundles `miyura.dll` and the preset JSON, which keep their own licenses (MPL-2.0 and MIT); MPL-2.0 section 3.3 allows distributing them together with GPL code.
 
 ---
 
@@ -28,3 +32,5 @@ MPL-2.0 按文件生效：分发修改过的 MPL-2.0 文件时，该文件仍须
 头文件、schema、示例和预设采用 MIT，方便其他工具不受限制地读写 `.miyura` 文件、调用 C ABI。
 
 `rig/src/casefold_cs_table.inc` 由 Unicode 15.1.0 的 `CaseFolding.txt` 生成，同时适用 Unicode 许可。
+
+`hosts/blender/` 下的 Blender 扩展按 Blender 扩展的惯例采用 GPL-3.0-or-later。扩展包里随附的 `miyura.dll` 和预设 JSON 保留各自的许可（MPL-2.0 和 MIT）；按 MPL-2.0 第 3.3 条，可以与 GPL 代码一起分发。

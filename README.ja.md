@@ -25,7 +25,14 @@ Miyura は、髪、スカート、アクセサリーなどのボーンチェー�
 
 どちらも C11 ABI で、不透明ハンドル、先頭にサイズを持つ構造体、エラーコードを使います。`miyura.dll` は kernel を静的にリンクしているので、ホスト連携では `miyura.dll` と `rig/presets/` のプリセット JSON を同梱すれば足ります。ソルバーのモデルを自前で組み立てる場合は `miyura_kernel.dll` を直接使えます。ソルバー内部の座標系は右手系、+Y が上、単位はメートルです。rig を使う場合は `miyura_rig_set_host_convention` でホスト側の規約から変換します。公開ヘッダーのコメントは現在中国語です。
 
-ホストプラグインは別途開発しており、このリポジトリには含まれていません。
+## ホストプラグイン
+
+| パス | ホスト | ライセンス |
+|---|---|---|
+| [`hosts/blender/`](hosts/blender/) | Blender 4.4 以降：ビューポートでのリアルタイムプレビューとキーフレームへのオフラインベイクを行うアドオン | GPL-3.0-or-later |
+| [`hosts/ue5/`](hosts/ue5/) | Unreal Engine 5.8：AnimGraph ノードのプラグインとテストプロジェクト | MPL-2.0 |
+
+どちらのプラグインも薄い層で、ホストのデータの読み書きと UI だけを担当し、計算はすべて `miyura.dll` が行います。ビルドとインストールの手順は各ディレクトリの README を参照してください。
 
 ## ビルド
 
@@ -66,6 +73,7 @@ tools\xplat_check.cmd build\msvc\Release build\clang build\xplat
 | `rig/tools/`、`rig/TEST_VECTORS.md` | rig テストベクターの独立した導出 |
 | `schemas/` | `.miyura` の JSON Schema |
 | `examples/` | `.miyura` のサンプル |
+| `hosts/blender/`、`hosts/ue5/` | ホストプラグイン |
 | `tests/` | テストとゴールデンデータ |
 | `tools/` | ビルドスクリプト、FMA チェック、コンパイラ間チェック、生成スクリプト |
 
@@ -102,6 +110,8 @@ miyura_rig_session_step_online                    /* 毎フレーム。クリッ
 | `src/`、`rig/src/`、`rig/bench/`、`rig/tools/`、`tests/`、`tools/`、`CMakeLists.txt` | MPL-2.0 |
 | `include/miyura/`、`rig/include/miyura_rig/`、`schemas/`、`examples/`、`rig/presets/` | MIT |
 | `rig/src/casefold_cs_table.inc` | MPL-2.0 AND Unicode-3.0 |
+| `hosts/blender/` | GPL-3.0-or-later |
+| `hosts/ue5/` | MPL-2.0 |
 | `README*.md`、`COPYRIGHT.md` | CC-BY-4.0 |
 
 ソースファイルの先頭に SPDX 識別子があり、それ以外のファイルは `REUSE.toml` で宣言しています。詳しくは [COPYRIGHT.md](COPYRIGHT.md) と [LICENSES/](LICENSES/) を参照してください。

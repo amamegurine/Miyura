@@ -25,7 +25,14 @@ Miyura 是确定性的角色次级运动求解器，用于头发、裙摆、饰�
 
 两个库都是 C11 ABI：不透明句柄、首字段记录自身大小的结构体、错误码。`miyura.dll` 静态链接了 kernel，对接宿主时随附 `miyura.dll` 和 `rig/presets/` 中的预设 JSON 即可。自己构建求解模型的话，可以直接用 `miyura_kernel.dll`。求解器内部使用右手、+Y 向上、以米为单位的坐标系；经 rig 对接时，由 `miyura_rig_set_host_convention` 从宿主约定转换过来。
 
-宿主插件单独开发，不在本仓库。
+## 宿主插件
+
+| 路径 | 宿主 | 许可 |
+|---|---|---|
+| [`hosts/blender/`](hosts/blender/) | Blender 4.4 及以上：扩展，视口实时预览与离线烘焙成关键帧 | GPL-3.0-or-later |
+| [`hosts/ue5/`](hosts/ue5/) | Unreal Engine 5.8：动画图节点插件，附测试工程 | MPL-2.0 |
+
+两个插件都是薄层，只负责读写宿主数据和界面，求解全部在 `miyura.dll` 里完成。构建和安装步骤见各目录的 README。
 
 ## 构建
 
@@ -66,6 +73,7 @@ tools\xplat_check.cmd build\msvc\Release build\clang build\xplat
 | `rig/tools/`、`rig/TEST_VECTORS.md` | rig 测试向量的独立推导 |
 | `schemas/` | `.miyura` 的 JSON Schema |
 | `examples/` | `.miyura` 示例 |
+| `hosts/blender/`、`hosts/ue5/` | 宿主插件 |
 | `tests/` | 测试与黄金数据 |
 | `tools/` | 构建脚本、FMA 检查、跨编译器检查、生成脚本 |
 
@@ -102,6 +110,8 @@ miyura_rig_session_step_online                    /* 每帧一次；整段烘焙
 | `src/`、`rig/src/`、`rig/bench/`、`rig/tools/`、`tests/`、`tools/`、`CMakeLists.txt` | MPL-2.0 |
 | `include/miyura/`、`rig/include/miyura_rig/`、`schemas/`、`examples/`、`rig/presets/` | MIT |
 | `rig/src/casefold_cs_table.inc` | MPL-2.0 AND Unicode-3.0 |
+| `hosts/blender/` | GPL-3.0-or-later |
+| `hosts/ue5/` | MPL-2.0 |
 | `README*.md`、`COPYRIGHT.md` | CC-BY-4.0 |
 
 源文件头部有 SPDX 标识，其余文件由 `REUSE.toml` 声明。详见 [COPYRIGHT.md](COPYRIGHT.md) 与 [LICENSES/](LICENSES/)。

@@ -162,9 +162,9 @@ if(Python3_Interpreter_FOUND)
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_blender_meshfit.py
                      $<TARGET_FILE:miyura_rig>)
   endif()
-  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_blender_011.py)
-    add_test(NAME test_blender_011
-             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_blender_011.py
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_blender_logic.py)
+    add_test(NAME test_blender_logic
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_blender_logic.py
                      $<TARGET_FILE:miyura_rig>)
   endif()
 endif()

@@ -1,0 +1,28 @@
+{
+	"FileVersion": 3,
+	"Version": 2,
+	"EngineVersion": "5.8.0",
+	"VersionName": "0.1.1",
+	"FriendlyName": "Miyura Physics",
+	"Description": "Miyura deterministic hair/cloth chain physics for AnimGraph (thin host over miyura_rig).",
+	"Category": "Animation",
+	"CreatedBy": "amamegurine",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Installed": false,
+	"SupportedTargetPlatforms": [ "Win64" ],
+	"Modules": [
+		{
+			"Name": "MiyuraRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ]
+		},
+		{
+			"Name": "MiyuraEditor",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ]
+		}
+	]
+}
