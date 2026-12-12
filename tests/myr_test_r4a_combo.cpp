@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 跨扩展联合测试：X1（K1）、X6（F1）、X7（H1）、X8（K3）四扩展联用。
-// 依据：规格（中性等价与组合矩阵）、（表序）、设计约定（四种回放方式逐位一致）。
-// 模型：{4,3,3,5} 四链（T = 11 个非根节点，M = 4）；链 0/1/2 为分阶段群组（链 2 依附链 0），链 3 为单链顺序链；
-// first_pass_priority 取 1/0/1/0；X1/X6/X7/X8 全部取非中性参数。
 #include <array>
 #include <cstdint>
 #include <cstring>

@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// ABI v1.1 诊断入口与全序配置校验。
-// 覆盖（穿插只读入口）、外层通道检查（①②⑨(b)(c)），
-// 以及（用测试构建夹具 0x80000001/2/3、0x80000100..13F）。
-// 期望值均由规格条款手算（见各用例注释）。
 #include <atomic>
 #include <cstdint>
 #include <cstring>

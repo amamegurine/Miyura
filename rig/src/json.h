@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 严格 JSON 解析器（RFC 8259）。
-// 严格模式：拒绝尾逗号、注释、重复键、非法 UTF-8、未配对代理、前导零、非有限数；
-// 嵌套深度上限 kMaxDepth；文档大小上限 kMaxBytes。允许（忽略）文档开头的一个 UTF-8 BOM。
-// 数字：词法按 RFC 8259 校验后，用 std::from_chars 直接解析为 float（不经 double）；
-// 无小数点与指数的词法另外解析为 64 位整数幅值。float 上溢或下溢到不可表示（from_chars 报
-// result_out_of_range）一律报错 CODE_JSON_NUMBER_OUT_OF_RANGE。
 #pragma once
 #include <cstddef>
 #include <cstdint>

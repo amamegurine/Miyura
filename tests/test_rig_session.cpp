@@ -1,12 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig 帧级会话层测试：
-//   1. 零堆分配可计数证明（MANUAL_ONLY 全链路 alloc_count == 0；策略 2/3 alloc_count == 调用 miyura_advance_time 次数）
-//   2. 多会话多线程并发（与单线程逐位一致）
-//   3. step_online / 一次性 bake_offline / 分段 bake_offline 三者逐位一致
-//   4. 快照缓存跳帧回放与顺序播放逐位一致（含越界报错、FORCE_RESET 恢复、RESET 策略）
-//   5. Blender 预置 vs UE5 预置（含大参考原点双精度单次舍入）物理逐位一致与局部骨位姿还原
-//   6. 混合权重 w=0/0.5/1、时间倍率 0(冻结)/0.5/2.0、错误原子回滚、update_params 校验与端到端烘焙
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>

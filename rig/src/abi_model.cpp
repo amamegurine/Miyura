@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// C ABI 薄封装：建模期（宿主约定、骨架、候选、链、碰撞体、预检、模型构建与映射表）。无全局可变状态；异常不越过边界。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -1,19 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：12 字节头 { struct_size, cone_count(C), reserved } 后接 C 条 20 字节节点锥记录
-// { center_0, center_1, semi_axis_0, semi_axis_1, soft_margin }，按全局非根节点序。
-// 约定（本库选择）：启用后 cone_count 一律取 T（拓扑只由模型拓扑决定，使半轴可热更新）；semi_axis = -1 即禁用该节点。
-// 预设字段全部为逐节点曲线；未给 semi_axis 取 -1（禁用），未给 center / soft_margin 取 0。
-// 只给一个半轴会被核心以 0x0022 拒收（两半轴必须同禁用或同启用），错误定位到 semi_axis_1。
-// 预设的 center_k 是相对静止铰链角的偏移：写出 center_k = rest.theta_k + offset_k（截到 [-pi, pi]），
-// 与盒形铰链的 静止居中同口径；资产模式直接读烘焙块，不经本函数，不会二次叠加。
-// 第 2 版：16 字节头 { struct_size, chain_count C, 0, 0 } + C 个链下标 + 逐列入链、逐非根节点
-// 28 字节记录 { c0, c1, a0_neg, a0_pos, a1_neg, a1_pos, soft_margin }。预设新增逐节点曲线 semi_axis_0_neg / semi_axis_1_neg
-// （-1 = 同正侧，中性）。本库写第 2 版的条件：任一链给了负侧半轴，或任一链开了 X4 geom_keep（只与同链 X7 v2 互斥）；
-// 否则仍写第 1 版（与 P3 逐字节相同）。第 2 版列入预设（或自动值）里出现 extensions.x7 的链（拓扑只随“是否配置”变）。
-// 径向换算（x7_auto_radial）：带 hinge_radial 的链（链根标架 axis 0 = 切向、axis 1 = 径向，+ = 向外）在预设未显式配置 X7、
-// 本链未开 X4 geom_keep 时自动生成第 2 版记录：a0_neg = a0_pos = tangent、a1_neg = inward、a1_pos = outward、soft_margin = 0.15、
-// 中心 = 静止角（偏移 0，静姿零偏压）。
 #include <algorithm>
 #include <cstring>
 

@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M6：状态块快照（存档部分、
-// ）。全部经公开 C ABI；只有第 10 步不变量用例为构造“校验和正确但内容非法”的负载而读取实例内部布局。
 #include <atomic>
 #include <cmath>
 #include <cstdio>

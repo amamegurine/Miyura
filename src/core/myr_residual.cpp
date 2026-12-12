@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 提交后残差诊断的实现。见 residual.h。
 #include "core/myr_residual.h"
 
 #include "core/myr_collision.h"

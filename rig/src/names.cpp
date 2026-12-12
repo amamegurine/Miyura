@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 骨名归一化（UTF-8 解码、全角与大小写折叠）的实现（接口见 names.h）。
 #include "names.h"
 
 #include "utf8.h"

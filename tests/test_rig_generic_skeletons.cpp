@@ -1,14 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// [T7] 通用 FBX 骨架合成验证：5 类通用命名骨架 + 合成蒙皮，走 rig 完整流程
-//   set_skin -> suggest -> discover -> group -> fit -> select -> preflight -> build，零配置一次通过。
-//   1. Mixamo 风格：Hips/Spine/Spine1/Spine2/Neck/Head、四肢、每手 15 根指骨，披风 3 条 + 马尾 1 条；
-//   2. VRM 风格：胸骨对（各 2 节）、裙环 8 条、发束 6 条，另加一对双马尾；
-//   3. UE5 / Rigify 风格：upperarm / thigh / lowerarm 扭转骨、IK 极向量空骨、root 与 ik_hand_root 控制器链；
-//   4. 全默认名 Bone.###：粗模角色 + 1 节长刀鞘 + 4 节粗发；
-//   5. 纯静态道具（塔 / 旗杆）：无人形，0 条链。
-// 每类断言：四肢 / 手指 / 扭转骨 / 控制器都不进任何发现的链；披风 / 马尾 / 裙 / 发 / 胸被构建并拿到正确预设；刀鞘 = 饰品。
-// 1 与 3 另做一次“骨名全改成 bone_###”的去名对照，类别、链与预设逐项一致（判据不依赖骨名）。
 #include <cmath>
 #include <cstdio>
 #include <set>

@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// C3（PASSIVE_STIFF）单段闭环线性化探针。只经公开 C ABI 调核心，不改核心。
-// 静止根、单游离点、零重力、零风、宽铰链、切向小扰动。推导（Sol S-2，经 stages.cpp 独立核对）：
-//   D = w - (w-1)·eta；k = clamp(K_i / D, 0, 1)；d = [(1-r_wet)·F_i + (k_stiff>0 ? F_i : 0)] / D；B = (1-k)(1-d)
-//   [x'; v'] = [[1-h·k, h·B], [-k, B]] [x; v]（x 切向位移，v 为每参考帧速度；h = 本步 dt，位置按 h·v 推进，写回 v = dp/h）
-// X1 生效时 F_i = clamp((1-r_air)·s_d, 0, 1)、K_i = k_stiff·s_k；否则 F_i = 1-r_air、K_i = k_stiff。
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// UTF-8 解码 / 编码（严格：拒绝过长编码、代理区、超过 U+10FFFF 的码点）。纯函数，无全局状态。
 #pragma once
 #include <cstddef>
 #include <cstdint>

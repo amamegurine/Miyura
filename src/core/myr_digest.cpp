@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// v1.1 五项摘要的计算。见 digest.h。
 #include "core/myr_digest.h"
 
 #include <cstring>

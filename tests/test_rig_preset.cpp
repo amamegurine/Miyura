@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.4 预设：逐字段校验（类型、范围、必填、未知字段、曲线、X1 预留字段）与默认预设文件。
 #include <cmath>
 #include <cstdio>
 #include <cstring>

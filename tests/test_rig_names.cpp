@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.1 名字归一化：全角、大小写、分隔符、词元化、数字词元、左右侧、日文原样保留。
 #include <string>
 #include <vector>
 

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// test_util.h 中测试构造工具（模型、帧、输出）的实现。
 #include "test_util.h"
 
 #include <cstring>

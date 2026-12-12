@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：12 字节头 { struct_size, elasticity_count(E), reserved } 后接 E 条 12 字节节点弹性记录
-// { max_stretch_ratio, min_compress_ratio, rebound_stiffness }，按全局非根节点序。
-// 约定（本库选择）：启用后 elasticity_count 一律取 T（拓扑只由模型拓扑决定，使三个量可热更新）；全中性记录与缺省行为逐位相同。
 #include <cstring>
 
 #include "rigext.h"

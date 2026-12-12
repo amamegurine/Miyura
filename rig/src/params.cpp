@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.4 参数元数据表：每个原生参数一条（名称、所属、类型、范围、中性默认值、显示层级、界面分组与排序、单位说明）。
-// 显示层级的初版划分：日常调参最常用的 5 个为 basic —— stiffness、gravity、air_resistance、
-// wind_coeff、collision_radius；其余全部 advanced。中性默认值 = 套用后不产生额外效果，不是推荐取值。
 #include <cstring>
 #include <string>
 #include <string_view>

@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X9 链间互撞的构建期自动配置：
-//  - PMX 模式：低 16 位（bit 0..15）直映作者刚体碰撞组与掩码，清同组及同语义大类；
-//  - FBX / 拓扑模式：bit16 = 头发、bit17 = 裙、bit18 = 衣服飘带（锚点 <= 0.78 H、非裙非胸、节数 >= 3 或长 >= 15 cm），
-//    开启 头发 <-> 裙、飘带 <-> 裙、头发 <-> 飘带 双向互撞。
-//  - 静止重叠：先在 <= 1/3 链长内抬高 first_depth；仍重叠则短链单方退群，严禁清长发对整个组的 target。
-// 结果写进 ExtBuildCtx::auto_fields / auto_inst；预设里显式给出 x9 对象的链、以及用户设置过的实例级字段，一律以用户为准。
 #pragma once
 #include <cstdint>
 #include <string>

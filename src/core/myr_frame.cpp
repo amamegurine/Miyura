@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 帧载荷校验（第 ①②④⑨ 阶段）与输出写出。
 #include "core/myr_frame.h"
 
 #include <algorithm>

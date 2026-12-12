@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// `.miyura` 文档种类分派、预设库与命名规则表的解析校验实现（接口见 documents.h）。
 #include "documents.h"
 #include "rigext.h"
 

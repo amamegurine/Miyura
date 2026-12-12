@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// C1 碰撞体起始节点 min_node、C2 零速度注入（MiyuraChainDescEx，struct_size 176）。全部经公开 C ABI。
 #include <cmath>
 #include <cstdio>
 #include <cstring>

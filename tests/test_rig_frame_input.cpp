@@ -1,13 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// rig ABI 1.5 会话级帧输入：
-//   C7 / C10  MiyuraRigFrameInfo 1.5 尾部（move_cancel_override、core_frame_flags PAUSE / SKIP），40 字节旧布局与离线数组步长
-//   C4        session_set_dynamic_colliders（换算、切片、ONE_SHOT、校验）
-//   C5        session_set_node_forces（全零 = 不传、ONE_SHOT、非有限拒收）
-//   C6        session_set / get_chain_frame_flags
-//   C7        session_set_chain_move_cancel_override 校验
-//   C9        session_warmup（首帧不再重置）、deferred warmup 读写、快照缓存拒收
-// 场景同 rig_ext_common.h：4 串裙链 + 马尾，骨名不参与判定。
 #include <cstring>
 #include <memory>
 #include <string>

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 帧级会话（MiyuraRigSession）内部声明。无全局可变状态；帧循环与热更新路径严格零堆分配。
 #pragma once
 #include <array>
 #include <cstdint>

@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M2：风、节点外力、重置请求、移动抵消的独立核对测试。全部经公开 C ABI。
-// 默认模型 tu::hanging_chain：外部父链、单链顺序管线、MANUAL_ONLY；父变换均为纯平移（或测试内手写的精确旋转）。
-// 依据：规格补充规定 1。
-// 备注：状态块创建后 M_prev 为单位阵，所以每个序列的第 1 帧都用 reset_mode == 2 安放姿态并保证父变换在该帧后保持。
 #include <cmath>
 #include <cstdio>
 #include <cstring>

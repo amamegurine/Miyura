@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 四种扩展图元（锥形胶囊、内含球体、内含胶囊、绑定平面）的点碰撞与线段碰撞、帧内接触记录（
-// 每非根节点 5 个 float，清洁态全零）与 V1 切向摩擦衰减。
-// 版本 2（绑定平面保持记录、H2 几何保持、V1 速度历史）与版本 3（逐节点椭圆截面支撑）。
-// 三个版本共用本文件，按描述符版本号实例化（模板参数 V）；版本 1 的布局与行为不变。
 #include <cstring>
 
 #include "core/myr_collision.h"

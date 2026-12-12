@@ -1,12 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X11 C4 联合点投影与侧别历史（规格修订第二节第 3 项、
-// ）。挂接 P3（静态表序 1，按链）、J1、Z1（均按链）；状态类别 H，含类别 S 子区。
-// 状态布局：按参数块记录顺序逐链排布，每链依次为
-//   H 区节点块 i = 1..N-1（每块 96 字节）：x_hist[3] f32、hist_valid f32、4 个侧别槽（每槽 20 字节：ref_code u32、fresh u32、n[3] f32）；
-//   H 区几何块（主列表 k = 0..P-1，再二级环境 k = 0..S-1，每块 52 字节）：kind u32、g[12] f32；
-//   S 区节点块 i = 1..N-1（每块 12 字节）：p3_in[3] f32。
-// “逐链排布、先 H 区后 S 区”按“每链内部先 H 后 S”实现。
 #include <cstring>
 
 #include "core/myr_collision.h"

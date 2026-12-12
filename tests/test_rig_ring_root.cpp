@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// ROOT_EXIT 自动生成（colliders.cpp: mark_root_exit；builder.cpp 写入 ref_flags；core）与 改造。
-// 闭合裙环（skirt 预设经 collect_skirt_rings 分环、>= 4 链、中段方位最大缝隙 <= 140°）四条件命中时输出 min_node = 1 + ROOT_EXIT，
-// 从不输出裸 min_node = 1；一般规则：collision_mode == 2、非平面、min_node == 1、根点在体内、节点 1 不在体内 -> ROOT_EXIT。
-// 骨架沿用分支 test_rig_ring_root.cpp 的合成裙环（只用几何，骨名不参与判定）。
 #include <cmath>
 #include <cstring>
 #include <string>

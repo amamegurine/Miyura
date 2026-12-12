@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X10（P2 外部抓取）与 X3（P2 位移包络/背挡）测试共用工具。头文件内联，不单独成为测试程序。
-// 复用 x78_common.h 的模型/帧/错误定位/中性序列/零堆分配计数；本文件补：参数块与每帧块构造、位置记录缓冲、单分阶段链模型。
 #pragma once
 
 #include <cstdint>

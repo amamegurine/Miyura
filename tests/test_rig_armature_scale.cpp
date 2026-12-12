@@ -1,22 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 骨架对象缩放（miyura_rig_set_armature_world）的 rig 合成单测，只用 C ABI + 与现有同类测试相同的内部头（context.h，
-// 仅用于读取 X4 扩展块与体型分类状态）。全部数据为合成。验收项：
-//   验收项 1（s = 0.01 全入口等价性）：
-//     arm_scale_equiv_generic_blender / _ue5   第三节入口表：load_skeleton、set_skin + 分类、fit_mesh_colliders（含 mesh_fit_chain_radii）、
-//                                              set_collider_prims、set_x4_prims（绑骨 + 世界绑定 + 混合端点）、add_world_collider_prims
-//                                              （ref_bone_world 全零走 arm_rest 分支）、会话输出 out_local_quats / out_local_pos（w = 1 / 0.5）
-//     arm_scale_equiv_world_up                 第四节 world_up 优先级：派生 / NO_WORLD_UP / 显式覆盖
-//     arm_scale_equiv_pmx_blender / _ue5       坑点 2：set_physics_rig 带 / 不带 ref_bone_world（arm_rest 分支）与世界碰撞体
-//     arm_scale_fk_error_free_swing            第五节第 2 条：无碰撞自由摆动 max_fk_head_error < 1e-4 m（两组）
-//     arm_scale_default_path_equals_identity   坑点 4：s = 1 且不调 set_armature_world 与 set_armature_world(identity) 逐位相同
-//   验收项 2（异常拦截与原子性）：
-//     arm_scale_modeling_rejections            第三节 3 / 第四节：417 / 402 / 401 / 415 / WRONG_STATE、失败不改状态、NULL 清除、失效规则
-//     arm_scale_host_flag_and_input_space      坑点 3：NO_ORTHONORMALIZE + s != 1 -> 400；WORLD 输入 + s != 1 -> 501
-//     arm_scale_frame_mismatch_online          第二节：帧级 506 / 417、object_kind = FRAME、frame_index、输出不写、会话不变（逐位）
-//     arm_scale_frame_mismatch_bake            bake_offline 第 k 帧失败：0..k-1 已写、k 及之后保持哨兵
-//     arm_scale_update_params_topology         热更新 s 变化 -> 504；s 不变成功
-//     arm_scale_zero_alloc                     s = 0.01 的 step_online 与失败路径零堆分配
 #include <algorithm>
 #include <array>
 #include <cmath>

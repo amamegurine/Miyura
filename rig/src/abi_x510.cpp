@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X5 每链参考骨与 X10 每帧抓取目标的 C ABI 与目标校验 / 编块。无全局可变状态；
-// x10_compose_grab 与 set_grab_targets 在帧路径上严格零堆分配。
 #include <cmath>
 #include <cstring>
 

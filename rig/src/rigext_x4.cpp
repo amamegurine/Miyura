@@ -1,21 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：16 字节头 { struct_size, collider_count, 0, 0 } + collider_count 条 60 字节记录
-//   { chain, kind, bone_id_a, bone_id_b, point_a[3], point_b[3], radius_a, radius_b, friction, tangential_friction, flags }。
-// 原语来自宿主（miyura_rig_set_x4_prims，存于 hostin_x24.h），按与普通原语相同的链组 / 掩码 / 所附骨规则为每链选择
-// （不做每链 63 个的截断：X4 没有该限制），记录按模型链号非降序、同链按宿主原语下标。
-// friction / tangential_friction 由链的预设 extensions.x4 给出（中性值 1.0 与 0.0）。核心骨骼 id 经 ctx.bone_id。
-// 版本 2：预设 extensions.x4.geom_keep / vel_history（整数 0 / 1，中性 0）打开本链的保持。
-//   保持开且本链恰选中 1 个绑定平面（kind 4）时发一条 12 字节保持记录 { chain, collider, flags }（flags 位 0 GEOM_KEEP、
-//   位 1 VEL_HISTORY）；选中多于 1 个平面报 CODE_X4_KEEP_AMBIGUOUS_PLANE；选中 0 个不发记录。保持记录数 > 0 才写版本 2，
-//   否则仍写版本 1（状态块布局、摘要与快照包头不变）。
-// 版本 3 / 4：逐节点曲线 section_ax / section_az（[+0, 1e6]，中性 0）
-//   给出节点椭圆截面——任一节点两者之一非零即写该节点的 16 字节截面记录 { chain, node, a_x, a_z }（(chain, node) 升序，写在保持
-//   记录之后，固定头 reserved1 = section_count）；构建位 AUTO_X4_SECTION 开且预设未写截面时，对有保持记录的链取蒙皮推导值
-//   （ChainTopo::section_ax / az，钳位 [0, 3 r_i]）。保持位 post_hinge_geom / body_guard / final_vel_clamp（0 / 1）写记录 flags
-//   位 2..4，须与 geom_keep 同开（否则 CODE_OUT_OF_RANGE，对应核心 0x0065）。版本按实际特性取最小：位 2..4 -> 4；有截面 -> 3；
-//   有保持 -> 2；否则 1。GEOM_KEEP 与列入 X7 第 2 版链表的同一链冲突，报 CODE_X4_KEEP_X7_CONFLICT；本库在有 geom_keep
-//   时总写 X7 第 2 版，故不同链共存。
 #include <cstring>
 
 #include "hostin_x24.h"

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 碰撞缓存刷新与点碰撞。单点形状方程见 collision.h。
 #include "core/myr_collision.h"
 
 #include <cstring>

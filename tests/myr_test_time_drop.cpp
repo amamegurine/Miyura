@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 规格修订中 core 改动的合成向量测试。
-// 本文件覆盖：（丢时间记录，验收 1 至 7）；
-// （时间适配策略 4，验收 1 至 3；验收 4 由冻结黄金数据覆盖）。
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

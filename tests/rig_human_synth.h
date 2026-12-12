@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 合成 VRoid 式人形（带蒙皮）：躯干、四肢、手指、12 串裙（4 串挂 Hips、8 串挂大腿，各 = 1 cm 零权重挂点 + 两节蒙皮裙骨），
-// 以及不应进链的腿上辅助骨。原在 test_rig_skirt_ring.cpp，P2 起与 test_rig_skirt_links.cpp 共用。
-// build 的 thigh_r_tail >= 0 时大腿蒙皮半径自 0.07 线性渐变到 thigh_r_tail（渐细肢体）；默认与 P1 逐位相同。
 #pragma once
 #include <cmath>
 #include <cstdio>

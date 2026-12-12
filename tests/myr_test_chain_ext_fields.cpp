@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 规格修订中 core 改动的合成向量测试。
-// 本文件覆盖：增补二（MiyuraChainDescEx 200 字节）与规格校验、增补二摘要尾段、
-// 第 (9) 类白盒初态注入、（ROOT_EXIT）、与 X11、X4 第 2 / 3 版。
 #include <array>
 #include <cmath>
 #include <cstddef>

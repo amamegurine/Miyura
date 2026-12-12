@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M5：时间适配层（(1)）。全部经公开 C ABI。
-// 为使子步数可手算，多数用例取 ref_frame_rate_hz = 64（2 的幂）与 k/64 形式的 delta（单精度精确可表示）；
-// 另有一例用 60 Hz，期望值按规格的单精度算式在测试侧镜像计算。
 #include <cmath>
 #include <cstdio>
 #include <cstring>

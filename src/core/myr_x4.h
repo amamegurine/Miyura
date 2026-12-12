@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X4（第 2、3 版）对外可测的纯函数。
 #pragma once
 
 #include <cstdint>

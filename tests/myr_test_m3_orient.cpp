@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M3 阶段 F.2 五点朝向参考基组重算。
-// 单元测试手工构造 Ctx，直接写入无缩放矩阵后调用 orient_refs_f2；集成测试经公开 C ABI。
 #include <cmath>
 #include <cstring>
 

@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 蒙皮网格拟合身体碰撞体。确定性：只用比较、排序、加减乘除与 std::sqrt（IEEE 正确舍入）；
-// 每骨的统计量全部取自排序后的数组（分位数 / 极值），不做跨顶点的浮点累加，所以结果与顶点输入顺序无关（逐位一致）。
 #include "mesh_fit.h"
 #include "hostin_x24.h"
 

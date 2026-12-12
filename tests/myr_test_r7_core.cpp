@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-//   D1 创建初态与预热首轮前的 pending_advance；
-//   D2 风覆盖关闭时 wind_override 逐字节全零，预热输入同规则；
-//   D3 相等时的取值（以 -0.0f 摩擦的零符号观察）；
-//   活动碰撞骨骼计数只计 type ∈ {1..5}，(d) 违例项照计；
-//   嵌套结构体的 ①② 门限取“所在结构体整体最小合法大小”。
-// D4在 test_m3_orient.cpp，D5在 test_x5.cpp。全部经公开 C ABI，仅少数用例读内部状态块。
 #include <cstdint>
 #include <cstring>
 #include <vector>

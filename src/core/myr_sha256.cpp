@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// SHA-256，按 FIPS 180-4 公开标准实现。
 #include "myr_sha256.h"
 
 #include <cstring>

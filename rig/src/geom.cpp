@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 静止姿态几何的实现：按单精度算式复现核心对链的构造（接口见 geom.h）。
 #include "geom.h"
 
 #include "math/myr_sfmath.h"

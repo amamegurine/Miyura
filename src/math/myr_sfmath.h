@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 自带的正确舍入初等函数。
-// 对外结果等于数学真值按 binary32 就近取偶单次舍入（S6 术语“正确舍入”），与实现方式无关。
 #pragma once
 
 namespace miyura {

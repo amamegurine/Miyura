@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// oracle 为测试侧按规格逐步骤独立书写的单侧算子（只用 sfmath 的 sqrt_f32，不用 libm 超越函数）；
-// 对 F1 回调的逐位核对经 HookCtx 直接调用（可控位置、父变换与有效重力标量），端到端用规格给出的等价关系。
 #include <cstdint>
 #include <cstring>
 #include <vector>

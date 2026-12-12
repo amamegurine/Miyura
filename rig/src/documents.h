@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// S8A：`.miyura` 文档种类分派、预设库（miyura.preset/1）与命名规则表（miyura.namerules/1）的
-// 解析校验，以及命名规则匹配（含 Unicode 15.1.0 C+S 简单大小写折叠）。
-// 仅内部 C++ API；不进公开头文件。
-// 种类名：miyura.asset/1、miyura.preset/1、miyura.namerules/1。
-// 文档必须是无 BOM 的 UTF-8：parse_document_text 先拒 BOM 再交给 json::parse。
-// 所有校验失败直接返回 false 并填写 Error，不做任何静默修补。
 #pragma once
 #include <cstddef>
 #include <cstdint>

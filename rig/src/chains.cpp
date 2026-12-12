@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.3 链发现 / 启发式候选 / 拓扑兜底，4.2 分组（含手动覆盖）。
 #include <algorithm>
 #include <cmath>
 

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 全局 operator new/delete 替换与按线程计数（仿 test_r3_alloc.cpp）。每个可执行文件只能包含一次。
 #pragma once
 #include <cstddef>
 #include <cstdlib>

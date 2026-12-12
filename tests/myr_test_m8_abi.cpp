@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M8 ABI 一致性检查：
-// （v1 读法）。只经由公开 C ABI 使用核心；期望值逐条取自规格原文。
-// 不读取核心内部实现，不引用规格之外的任何资料。
 #include <xmmintrin.h>
 
 #include <atomic>

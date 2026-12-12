@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 对已解析的 JSON 文档做逐字段校验时用的小工具：维护 JSON 指针路径，统一生成错误记录。
 #pragma once
 #include <cmath>
 #include <initializer_list>

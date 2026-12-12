@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 时间适配层：miyura_advance_time 的第 ⑩ 阶段。
-// 全部计算在候选状态块上进行；成功才一次性提交并写 out / *out_substeps。
 #include <cmath>
 #include <cstdint>
 #include <cstring>

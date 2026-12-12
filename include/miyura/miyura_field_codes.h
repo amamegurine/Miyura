@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MIT
-/* field_code 永久锁定编码表（只增不改）；由规格逐项转写 */
 #pragma once
 #ifndef MIYURA_FIELD_CODES_H
 #define MIYURA_FIELD_CODES_H

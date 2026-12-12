@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// v1.1 五项摘要。全部零堆分配：只用栈上 Sha256 与实例预留的拓扑投影暂存区。
-//   topology_digest：逐链交错的纯整数拓扑流（不含 float、不含扩展）
-//   config_topology_digest：时间适配层 + 启用扩展按 id 升序的 (id, version, topology_bytes, 投影字节)
-//   model_digest（输入为当前参数）
-//   config_ext_digest（输入为当前参数）
-//   params_digest：前两者的统一指纹
 #pragma once
 
 #include <cstdint>

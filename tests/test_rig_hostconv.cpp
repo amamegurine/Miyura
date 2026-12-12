@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig 宿主约定：校验、存储顺序 / 元素类型组合、左手宿主的双侧共轭、单位换算、参考原点、单次舍入、
-// 去缩放正交化、预置约定、骨架诊断。
 #include <cmath>
 #include <cstring>
 #include <vector>

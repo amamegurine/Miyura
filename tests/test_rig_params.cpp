@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig 参数元数据表：完整性、层级划分、范围与中性默认值、界面分组与排序、文本查询。
 #include <cmath>
 #include <cstring>
 #include <map>

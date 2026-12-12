@@ -1,16 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 状态块快照（v1.1：）。
-// 快照 = 128 字节小端包头 + 负载（payload_bytes = total_bytes - 128）。负载依次为：
-//   基础区    = 1.0 状态块逐字节（StateLayout::float_end 字节，布局与 1.0 完全相同）
-//   扩展区    = 仅当扩展选择非空：“SGEX”、count、按 extension_id 升序每项 id/version/state_bytes + 私有状态
-//   元信息区  = 恒存在，112 字节，“SGTP”，置于负载最末
-// 包头 128 字节布局不变，语义按规格：
-//   abi_minor = max(1, 启用扩展引入次版本)；flags 位 0 = EXT_REGION_PRESENT，位 1 = META_REGION_PRESENT（恒 1）；
-//   model_digest / config_ext_digest = 导出时当前参数的全量摘要（仅审计，不参与兼容判定）。
-// 加载按 ①..⑩ 全序校验；兼容锚定元信息区 topology_digest 与 config_topology_digest，
-// 热字段（当前参数）不同仍放行；加载不改当前参数。
-// abi_minor == 0 的 1.0 遗留快照按规格口径加载：对照包头全量摘要与实例当前全量摘要。
 #include "core/myr_state_io.h"
 
 #include <cstring>

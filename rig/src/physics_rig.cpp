@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 物理刚体拓扑（PMX 模式）的链发现与世界变换换算。无全局可变状态。
 #include "physics_rig.h"
 
 #include <algorithm>

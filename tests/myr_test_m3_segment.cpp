@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M3 阶段 D 线段碰撞单元测试：线段部分、调度与同伴写回。
-// 手工构造 Ctx，直接调用 segment_collide_chain，不依赖群组管线。
 #include <cmath>
 #include <cstring>
 

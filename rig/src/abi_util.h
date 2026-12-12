@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// C ABI 薄封装共用的小工具（abi.cpp 与 abi_model.cpp 共用）。无全局可变状态。
 #pragma once
 #include <cstring>
 #include <new>

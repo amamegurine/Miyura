@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 创建期参数块（20 字节）：{ struct_size = 20, max_targets_per_frame, global_weight_scale, max_pull_distance, reserved = 0 }。
-// 三个字段都是实例级（miyura_rig_set_extension_param）：max_targets_per_frame 为拓扑，另两个为热字段。
-// 启用 = max_targets_per_frame > 0（或显式启用）。把 global_weight_scale == +0 也列为中性，但本库不以它判定启用：
-// 否则无法经 update_params 把权重从 0 淡入（启用集合属拓扑）。
-// 每帧块由会话按宿主给的抓取目标组装（session / abi_x510.cpp）。
 #include <cstring>
 
 #include "hostin_x510.h"

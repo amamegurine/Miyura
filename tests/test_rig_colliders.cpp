@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig 碰撞体：原语转换（轴映射、单位、盒角重排、平面法向）、按链选择（掩码、自身骨、锚点、空结果如实报告、
-// 63 截断与平局）、初始穿插预检（报告与自动排除）。
 #include <cmath>
 #include <cstring>
 #include <set>

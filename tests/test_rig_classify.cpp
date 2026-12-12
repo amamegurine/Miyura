@@ -1,13 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// [T2] 通用骨架分类（rig/src/classify.cpp）测试，全部使用合成人形骨架 + 合成蒙皮，不看骨名：
-//   1. 人形识别：脊柱 / 头 / 双腿 / 双臂 = BODY_MAJOR，手指、扭转骨、面部骨 = BODY_MINOR（宿主为 BODY_MAJOR），
-//      IK 控制骨与无蒙皮的根 = NONPHYSICAL，发束 / 裙片 / 胸 = SECONDARY；
-//   2. 候选与分组：发束（带零权重挂点）、裙环、胸按几何分类，挂点不进候选；
-//   3. 骨名全部是 Bone.### 时，分类与链预设与正常骨名时逐项一致；
-//   4. 骨架不是 +Y 向上（例如 -Z 向上）时仍能识别并给出同样的类别；
-//   5. 静态道具骨架（无人形）：全部 NONPHYSICAL；有动画标志或通用命名提示时才放行；
-//   6. 死枝：蒙皮顶点数 < 3 的子树 = NONPHYSICAL。
 #include <cmath>
 #include <string>
 #include <vector>

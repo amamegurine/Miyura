@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// x86-64 校验 MXCSR bit 15 (FTZ)、bit 6 (DAZ)、bits 14:13 (RC)；
-// AArch64 校验 FPCR bit 24 (FZ)、bits 23:22 (RMode)。
 #include "myr_fpenv.h"
 
 #include <cstdint>

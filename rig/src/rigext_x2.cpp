@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：16 字节头 { struct_size, iteration_count, link_count, total_pair_count }，
-// 后接 link_count 条 32 字节连接记录，再接 total_pair_count 个 float 的 rest_distance。
-// 连接配对来自宿主（miyura_rig_set_x2_links，存于 hostin_x24.h），rest_distance 由本库在静止姿态逐对测量：
-//   d = Q - P（逐分量）；q = ((dx*dx) + (dy*dy)) + (dz*dz)；rest_distance = sqrt(q)（binary32，IEEE 正确舍入，无 FMA）。
-// 链号换算：宿主按发现序，块里按模型链序（跳过的链不在模型里 -> 报错）。发现序到模型链序保持单调，故升序不变。
 #include <algorithm>
 #include <cmath>
 #include <tuple>

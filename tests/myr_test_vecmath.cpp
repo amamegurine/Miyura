@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// S3 第 2 节、基本算子测试。选用对结合顺序敏感的输入：
-// 按规格顺序与其它顺序会得到不同的单精度结果，从而锁定实现的求值顺序。
 #include "math/myr_vecmath.h"
 #include "tfw.h"
 

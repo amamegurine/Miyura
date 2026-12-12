@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数中文显示名与分组名。纯数据，由 params.cpp 在匿名命名空间内包含。
-// 键 = 参数元数据名（MIYURA_RIG_PARAM_TEXT_NAME，扩展参数带 "xN." 前缀）。译名按*.md 的术语，
-// 用通俗中文；全部参数两两不重名（tests/test_rig_preset_edit.cpp 检查）。新增参数必须同时在这里加一行。
 
 struct LabelZh {
     const char* name;

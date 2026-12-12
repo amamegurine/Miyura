@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 严格 JSON 解析器的实现（接口见 json.h）。
 #include "json.h"
 
 #include <charconv>

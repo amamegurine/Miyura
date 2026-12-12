@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M4：初始姿态构建与收敛预热。全部经公开 C ABI。
-// 预热输入各链 reset_mode 恒为 0、move_cancel_override 恒为 0.0f（临时处置）。
-// 状态块整体字节比较需要 M6 的 compare_state；本文件只比较输出（含位置、两类矩阵、终端矩阵）。
 #include <cmath>
 #include <cstdio>
 #include <cstring>

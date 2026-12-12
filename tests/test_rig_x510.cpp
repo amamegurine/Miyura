@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// r5d：X5（参考系解算、惯性分离与瞬移保护）与 X10（外部节点抓取与目标牵引）在 miyura_rig 中的接入。
-// 覆盖：宿主输入 ABI 与校验定位、非中性启用与手工组装参数块的逐位一致、全中性不启用、热更新（节点状态与 H 类历史保留、零堆分配、
-// 拓扑拒收）、在线 / 整段离线 / 分段离线逐位一致、快照缓存重演、X10 目标换算与单次舍入。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

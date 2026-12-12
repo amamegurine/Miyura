@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// r5b：X3（位移包络与单侧背挡）与 X9（链间轻量互撞）的 rig 接入测试。
-// 物理等价（与手工组装同一参数块的核心实例逐位一致，X3 包络中心默认值与独立手算逐位一致）、全中性、热更新、
-// 拓扑改动被拒、validate 定位、在线 / 整段离线 / 分段离线逐位一致。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

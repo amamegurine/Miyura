@@ -1,13 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// rig ABI 1.5 G1（D1(A) 正式化，原 exp/core-ground 的 test_rig_ground_exp 转正）
-// 会话级水平地面交给核心地面。
-//   1. 参数校验：空会话、结构体尺寸、未知标志、非有限、负裕量、非水平法向；失败不改状态
-//   2. 每链 ground_rect = 地面高度 + 裕量 - 根半径（y_in == y_out）；关闭后恢复 -1e6
-//   3. get_ground 读回最近一次成功设置的值；关闭后读回全 0
-//   4. 关闭（或从未设置）时输出与未调用逐位相同
-//   5. 开启后节点被托住（最低节点高于无地面时）；update_params 后地面保持
-// 宿主约定换算（Z 向上的 (0,0,1) 法向）由 test_blender_host 经真实 DLL 覆盖。
 #include <cmath>
 #include <cstring>
 #include <limits>

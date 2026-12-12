@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 阶段 B 写 L_max 并执行自根向梢轴向回弹；阶段 E 当场按当前参数重算 L_min（无旁路）。
 #include <cstring>
 
 #include "core/myr_ext_points.h"

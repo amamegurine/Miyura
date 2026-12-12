@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X2（相邻链横向连携）与 X4（扩展碰撞体与表面摩擦）接入 miyura_rig。覆盖：
-//   宿主输入 ABI 校验与错误码；X2 rest_distance 与手算逐位一致；同锚点相邻链建议的确定性排序（含平局）；
-//   X4 按链选择 / 掩码、骨骼并集；与“手工组装同一参数块的核心实例”逐位一致；全中性不启用且与旧行为逐字节一致；
-//   热更新（与“重建 + 载入快照”逐位一致、状态不清空、零堆分配、拓扑类改动被拒）；validate 定位映射；
-//   在线 / 整段离线 / 分段离线逐位一致。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

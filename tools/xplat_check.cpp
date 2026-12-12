@@ -1,13 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 跨编译器交叉验证驱动（第 3 项的 core 部分：合成驱动输出、快照一方存另一方读续跑与直跑）。
-// 不进 CMake：由 tools/xplat_check.cmd 分别用 MSVC 与 clang-cl 编译，链接对应构建目录的 core 静态库。
-// 只经公开 C ABI 与 tests/util 的模型 / 帧构造工具。
-// 用法：
-//   xplat_check run  <snap_out>   直跑全部帧，在第 kCut 帧之后把快照写到 snap_out；打印各场景的输出哈希
-//   xplat_check resume <snap_in>  从 snap_in 读快照，续跑 kCut+1..kFrames 帧，打印续跑段的输出哈希
-// 比较方法：两种构建的 run 输出逐行相同、快照文件逐字节相同；任一构建 resume 另一构建的快照，
-// 续跑段哈希等于两种构建 run 打印的 tail 哈希。
 
 #include <cmath>
 #include <cstdint>

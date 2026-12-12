@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 数学函数一次性验证工具（不进 ctest，运行时间较长）。
-//   verify_math sqrt                 穷举全部 2^32 输入，对照 (float)sqrt((double)x)
-//                                    （binary64 平方根再舍入到 binary32 对 binary32 输入是正确舍入）
-//   verify_math trig <hard.txt>      穷举全部有限输入：最终结果 == 双双精度慢速路径结果；
-//                                    快速路径不安全的输入写入 hard.txt，供 mpmath 生成黄金值
-//   verify_math atan2 <n> <hard.txt> 随机 n 组输入做同样核对
 #include <atomic>
 #include <cmath>
 #include <cstdint>

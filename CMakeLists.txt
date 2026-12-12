@@ -1,8 +1,5 @@
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: MPL-2.0
-# Miyura 参考核心构建
-# 严格浮点：精确浮点语义、禁止快速数学、禁止融合乘加收缩。
-# 受支持编译器：MSVC（cl）与 Clang（clang-cl / clang）。目标平台：x86-64。
 cmake_minimum_required(VERSION 3.20)
 project(miyura VERSION 0.1.0 LANGUAGES C CXX)
 

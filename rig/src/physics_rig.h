@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 物理刚体拓扑（PMX 模式）的内部数据与几何换算（挂在 ModelState::hostin_phys 上的不透明对象）。
-// 只用几何与拓扑：链划分、碰撞滤波、静态碰撞原语、节点半径；不换算任何弹簧 / 阻尼 / 质量。
 #pragma once
 #include <cstdint>
 #include <memory>

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 测试用的模型 / 帧 / 输出构造工具。只经由公开 C ABI 使用核心。
 #pragma once
 
 #include <cmath>

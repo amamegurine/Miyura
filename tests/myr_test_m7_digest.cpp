@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M7：模型摘要与配置摘要的逐字节验收（核心部分），以及摘要 / 查询入口的校验次序
-// （的 ② 先 ③ 处置）。
-// 期望值全部由本文件按规格编码表独立手写字节流，再用 SHA-256 求得；不调用核心内部的编码函数。
 #include <cmath>
 #include <cstdio>
 #include <cstring>

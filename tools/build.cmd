@@ -1,8 +1,6 @@
 @echo off
 rem SPDX-FileCopyrightText: 2026 amamegurine
 rem SPDX-License-Identifier: MPL-2.0
-rem Usage: tools\build.cmd [msvc or clang] [Release or Debug]
-rem Configure, build and run all tests inside a Visual Studio 2022 developer environment.
 setlocal
 set TC=%1
 if "%TC%"=="" set TC=msvc

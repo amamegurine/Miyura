@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// v1.1 帧统计的内部接口。
-// 计数写入“候选记录”（实例内存），随状态块一起提交；回滚时丢弃。计数绝不影响物理输出与状态块。
 #pragma once
 
 #include <cstdint>

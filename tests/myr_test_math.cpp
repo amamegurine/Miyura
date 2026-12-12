@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// （融合乘加检测）、（常量位模式）、（正确舍入黄金向量）、
-// （预热步长递减序列）、atan2 特殊值表。
 #include <cstdio>
 #include <fstream>
 #include <sstream>

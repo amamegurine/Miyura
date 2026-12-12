@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.2 规则分组：通配符与词元匹配、排除、首条命中、模式校验、规则表校验、默认规则表。
 #include <cstdio>
 #include <fstream>
 #include <sstream>

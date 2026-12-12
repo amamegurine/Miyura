@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.5 碰撞体映射与按链选择，4.6 初始穿插预检。几何判定在 double 下按命中条件复现（只报告，不改物理）。
 #include <algorithm>
 #include <array>
 #include <cfloat>

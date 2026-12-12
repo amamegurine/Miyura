@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// v1.1 扩展框架：静态注册表、实例扩展表构建、调度。
-// 公开注册表由 ext_registry.h 的 X1–X10 描述符组成（未实现者为 nullptr）；测试构建（MIYURA_ENABLE_TEST_FIXTURES）
-// 额外含私有段夹具。注册表是编译期常量/首次使用时构造的只读对象，实例之外无可变全局状态。
 #include "core/myr_residual.h"
 #include "core/myr_ext.h"
 #include "core/myr_ext_points.h"

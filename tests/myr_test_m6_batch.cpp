@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M6：批量步进 miyura_step_batch 的独立核对测试。全部经公开 C ABI。
-// 依据：规格（含）；一致性检查、
-//       （仅“批 [A, B] 中 A 风含 NaN”一句）、（批量句柄部分）。
-// 模型：tu::hanging_chain（单链悬垂、外部父链、MANUAL_ONLY）。
 
 #include <array>
 #include <cstdint>

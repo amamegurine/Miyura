@@ -1,12 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// rig ABI 1.5 接入 core ABI 1.3（X12、X11 独立稿）：
-//   K6  X4 第 3 / 4 版：section_ax / section_az 截面记录、保持位 2..4、按特性选最小版本、位 2..4 无 geom_keep 拒收
-//   K2  构建位 GROUND_FINAL_CLAMP（4096）-> 链标志 0x40
-//   K3  set_collider_node_mask -> Tier 4 掩码指针；.miyura node_exclude_mask 往返逐字节
-//   K5  X11 预设 -> 参数块布局；.miyura 往返
-//   K1  X12 预设 -> 参数块布局、会话可步进；auto_ext_length 无蒙皮推导时中性（不启用）
-// 场景同 rig_ext_common.h：4 串裙链（模型链 0..3）+ 马尾（链 4），骨名不参与判定。
 #include <cstring>
 #include <memory>
 #include <string>

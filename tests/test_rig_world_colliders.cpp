@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig 世界空间定向碰撞体与按预设 X2 自动连携测试：
-//   1. 球 / 任意斜置胶囊 / 旋转盒（1、2、3 根内切胶囊）/ 维数退化回落 / 同骨多碰撞体全保留；
-//   2. 非静止姿态下 ref_bone_world 不变性（静止 vs 旋转平移+正缩放，逐位一致，含 UE5 左手厘米约定）；
-//   3. 负行列式镜像对象矩阵允许、ref_bone_world 非刚体/镜像报错、退化与越界错误码定位及失败原子性；
-//   4. miyura_rig_auto_x2_for_preset 只连指定预设链，且全无碰撞模式链时不启用 X2 不报错；
-//   5. 真实物理防穿模闭环测试（default_presets.json，6 链裙摆环 + 摆动大腿、长发链 + 摆动手臂，60 帧）。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

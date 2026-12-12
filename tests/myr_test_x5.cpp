@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X5 参考系解算、惯性分离与瞬移保护（K2，状态类别 H）。补充。
-// 参考值（oracle）按在测试侧独立编码（仅借用核心 vecmath 的单次 binary32 算子与 cos_f32），逐帧与核心比对。
-// 位置观测点：K2 位置记录夹具 0x80000026（表序在 X5 之后，记录 X5 改写后的位置）。
 #include <cstdint>
 #include <algorithm>
 #include <cstring>

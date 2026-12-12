@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X7 平滑椭圆锥角度约束（H1）。补充。
-// 参考值：x78_common.h 的 joint_oracle（测试侧按独立编码，经核心 aim_segment 的 H1 回调接入）与可手算的容差断言。
 #include <cstdint>
 #include <cstring>
 #include <string>

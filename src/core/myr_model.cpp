@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 模型拷贝与摘要编码。校验见 validate.cpp。
 #include "myr_model.h"
 
 #include <algorithm>

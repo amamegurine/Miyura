@@ -1,16 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.2 规则分组。
-// 规则表 JSON（schema_version = 1）：
-//   { "schema_version": 1,
-//     "rules": [ { "name": "...", "patterns": ["..."], "exclude": ["..."], "preset": "..." }, ... ],
-//     "non_physical": ["..."] }          // 可选；4.3 启发式候选要排除的“非物理骨”模式
-// 模式两种：
-//   "tok:xxx"  词元匹配：xxx 经同样的折叠后必须恰为一个词元（不含分隔符、数字边界、通配符、侧标记），
-//              且归一化名的某个词元与它完全相等。
-//   其它       通配符：对归一化全名（NormalizedName::full）整串匹配；'*' 匹配任意个（含 0 个）码点，
-//              '?' 匹配恰好一个码点；模式文本先做与全名相同的折叠。没有转义语法。
-// 规则命中 = 至少一个 patterns 命中且没有 exclude 命中。从上到下首条命中生效。
 #pragma once
 #include <string>
 #include <vector>

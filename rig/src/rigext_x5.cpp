@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：16 字节头 { struct_size, chain_count, 0, 0 } 后接 chain_count 条 36 字节链记录：
-//   0 translation_ratio  4 rotation_ratio  8 inertia_cap  12 blend_weight  16 jump_translation_threshold
-//   20 jump_rotation_threshold_rad（以上热）  24 reference_bone_id  28 jump_policy  32 fade_frames（以上拓扑）。
-// 链记录按模型链序（= 核心链序）。预设字段逐链给出；参考骨由宿主按链发现序指定（hostin_x510.h），经 ctx.bone_id 换成核心骨骼 id。
-// 中性：translation_ratio == -1、rotation_ratio == -1、inertia_cap == -1、blend_weight == +0、无参考骨、jump_policy == 0；
-// 全部链中性且未显式启用时不启用。
 #include <cmath>
 #include <cstring>
 

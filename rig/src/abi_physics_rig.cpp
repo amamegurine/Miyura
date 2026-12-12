@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 物理刚体拓扑（PMX 模式）C ABI（miyura_rig.h）。无全局可变状态。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

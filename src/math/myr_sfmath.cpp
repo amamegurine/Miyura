@@ -1,13 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 正确舍入的 sqrt_f32 / sin_f32 / cos_f32 / atan2_f32。
-// 做法（实现者自己的设计，依据公开的数学与 IEEE 754 语义）：
-//   1. 快速路径：在 binary64 中求近似值 y 及其误差上界 e；若 [y-e, y+e] 两端
-//      舍入到 binary32 的结果相同，则该结果就是正确舍入值（舍入单调）。
-//   2. 否则走慢速路径：双双精度（约 2^-100 相对误差）求值，再以精确的中点判定舍入。
-//   3. 三角函数的辐角约简用 2/pi 的 448 个二进制位做整数乘法（误差 < 2^-160）。
-// 2/pi 的位与 pi 的双双分解由 tools/gen_math_constants.py 从数学定义生成。
-// 本文件不得启用浮点收缩；构建脚本对整个库关闭收缩。
 #include "myr_sfmath.h"
 
 #include <cstdint>

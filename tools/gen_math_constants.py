@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: MPL-2.0
-"""由数学定义生成数学函数实现所需的常数。
+"""由数学定义生成数学函数实现所需的常数（仅依赖 mpmath 的任意精度算术）。
 
 输出：
   - 2/pi 的前 448 个二进制小数位，按 64 位分组，高位在前；

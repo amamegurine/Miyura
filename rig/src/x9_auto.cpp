@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X9 自动配置，见 x9_auto.h。
 #include "x9_auto.h"
 
 #include <algorithm>

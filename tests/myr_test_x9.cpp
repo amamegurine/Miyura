@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参考值：测试侧按独立编码的 oracle（四则运算 + 核心正确舍入 sqrt，limit 取核心），
-// 输入取自“未启用 X9 的孪生实例”在 P3 夹具（0x80000025，排在 X9 之后）所见的阶段 D 后位置，故阶段 A–D 全部行为自动一致。
 #include <cmath>
 #include <cstdint>
 #include <cstring>

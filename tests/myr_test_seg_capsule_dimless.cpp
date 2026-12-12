@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 规格修订中 core 改动的合成向量测试。
-// 本文件覆盖：（链标志位 5 SEG_CAPSULE_DIMLESS）。
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

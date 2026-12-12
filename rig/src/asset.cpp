@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// （rig ABI 1.3）：角色资产 .miyura 的导出与读入。见 asset.h。
 #include "asset.h"
 
 #include <algorithm>

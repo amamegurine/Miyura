@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 内部不可变模型（创建期由 MiyuraModelDesc 校验后拷入实例内存）与模型校验。
 #pragma once
 
 #include <cstdint>

@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：16 字节头 { struct_size, chain_count C, iteration_count, repulsion_stiffness }，
-// 后接每链 20 字节记录 { group_mask, collide_mask, first_depth, flags（拓扑）, radius_scale（热） }。启用后 C = 模型链数 M。
-// 实例级字段：iteration_count、repulsion_stiffness（miyura_rig_set_extension_param）；逐链字段写在预设 extensions.x9 下。
-// 掩码只用低 24 位。
-// 非中性：repulsion_stiffness != +0 且存在满足双向掩码匹配的链对 (a < b)（不含排重与管线归属，
-// 这两项只会使互撞无命中，不影响输出）。
 #include <cstring>
 
 #include "rigext.h"

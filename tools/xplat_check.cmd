@@ -1,12 +1,6 @@
 @echo off
 rem SPDX-FileCopyrightText: 2026 amamegurine
 rem SPDX-License-Identifier: MPL-2.0
-rem Usage: tools\xplat_check.cmd <msvc build dir> <clang build dir> <output dir>
-rem   e.g. tools\xplat_check.cmd build\msvc\Release build\clang build\xplat
-rem Builds tools\xplat_check.cpp twice (MSVC cl and clang-cl), each linked against that build's miyura_static.lib,
-rem then runs: each build "run" (direct run + snapshot at the cut frame), and each build "resume" from the other's snapshot.
-rem Compare the printed lines: run lines must match between builds, snapshot files must be byte-identical,
-rem and every resume tail / final_state must equal the run tail / final_state.
 setlocal
 set MSB=%~1
 set CLB=%~2

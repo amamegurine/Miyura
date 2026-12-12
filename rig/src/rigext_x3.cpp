@@ -1,18 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：16 字节头 { struct_size, envelope_count E, plane_count P, reserved }，
-// 后接 float envelope_center[E][3]（热）、float envelope_radius[E]（热）、平面记录 × P（每条 32 字节：
-// chain / first_depth / depth_count / flags 为拓扑，normal[3] / offset 为热）。
-// 本库的预设字段：
-//   envelope_radius          逐节点曲线（米，[+0, 1e6]，中性 1e6）。任一条链的生效预设给出 envelope_radius 或
-//                            envelope_center_offset 时，E = T（全实例非根节点数），未给出的链 / 节点取中性半径 1e6；否则 E = 0。
-//   envelope_center_offset   逐链三分量（米，链根局部空间），加到“静止姿态下节点在链根局部空间的位置”上，得到 envelope_center。
-//                            默认 (0,0,0) = 以静止姿态位置为中心。
-//   plane_normal / plane_offset / plane_first_depth / plane_depth_count / plane_use_node_radius
-//                            逐链字段，每条链至多一个背挡平面（规格允许每链多个，第一版限制）。plane_depth_count >= 1 时该链有一条平面
-//                            记录；first_depth 缺省 1，normal 缺省 (0,0,1)，offset 缺省 0，use_node_radius 缺省 0。
-// 链根基矩阵的静止值按规格求出：build_root_basis(M_parent 静止值, t_local ⊙ (1,1,1), base_rot)，包络中心 e 为
-// inverse_point(M_root, 节点静止世界位置)。与核心使用同一组 vecmath 算子，逐位一致。
 #include <algorithm>
 #include <cstring>
 

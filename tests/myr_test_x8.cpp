@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X8 轴向弹性伸缩（K3）。补充。
-// 参考值：按在测试侧独立编码的阶段 B / 阶段 E 单骨段求值（经核心 vecmath 的 limit 与 aim_segment）与可手算的容差断言。
 #include <cstdint>
 #include <cstring>
 #include <string>

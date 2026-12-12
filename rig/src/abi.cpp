@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// C ABI 薄封装：把内部 C++ 模块接到 miyura_rig.h。无全局可变状态；异常不越过边界。
 #include <cstring>
 #include <new>
 #include <string>

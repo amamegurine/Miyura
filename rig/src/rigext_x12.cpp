@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：16 字节头 { struct_size = 16 + 28M, chain_count M, reserved0 = 0, reserved1 = 0 }
-// 后接 M 条 28 字节记录 { chain（拓扑，升序）, mode, flags, ext_length, proxy_radius, max_push_ratio, axial_feedback }（其余全热）。
-// 约定（本库选择）：预设（或构建期自动值）里出现 extensions.x12 对象的链列入记录（拓扑只随“是否配置”变，数值可热更新）；
-// 启用 = 有列入链的生效 mode != 0 且 flags != 0。
-// auto_ext_length = 1 且 mode = 2 时，ext_length 改取蒙皮推导值（mesh_fit_chain_radii 记在 ChainTopo::hem_ext：末骨权重 >= 0.2
-// 的顶点沿末段方向投影 q90 > 1.3 L_last 时为 clamp(q90 - L_last, 0, L_last)，否则 -1）；无推导值时该记录写 mode = 0（中性）。
 #include <cstring>
 
 #include "rigext.h"

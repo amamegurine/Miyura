@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 曲线（常数或分段线性）采样的实现，求值顺序固定（接口见 curve.h）。
 #include "curve.h"
 
 #include <cmath>

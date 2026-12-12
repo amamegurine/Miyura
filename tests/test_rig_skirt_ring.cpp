@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 腿根裙摆豁免、零权重重合根挂点剥离、跨锚点统一裙环分组。
-// 合成 VRoid 式人形：12 串裙，每串 = 1 cm 零权重挂点骨 + 与之头部重合的两节蒙皮裙骨；4 串挂 Hips（侧），8 串挂左右大腿。
-// 断言：12 串全部发现为连续单链（不含挂点骨、不拆段）、预设 skirt；auto_x2_for_preset 生成 1 个闭环共 12 条 X2 连接；
-// 大腿上的扭转骨、裙根高度带内水平前伸的腿包骨、小腿上的下垂饰片不被豁免（不进任何链）。去名对照（骨名全改 bone_###）走无名裙环兜底，结果一致。
 #include <cmath>
 #include <cstdio>
 #include <map>

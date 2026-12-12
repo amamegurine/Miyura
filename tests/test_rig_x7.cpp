@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X7 平滑椭圆锥：静止居中（rigext_x7.cpp assemble：center_k = rest.theta_k + offset_k）与
-// hinge_radial -> X7 径向换算（改写第 2 版四半轴：skirt 56:1 也生成，静姿零偏压）。
-// 合成场景：Hips 下 6 串折弯裙链（每串 3 骨、逐骨外张加大，静止铰链角非零），只用几何，骨名不参与判定。
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

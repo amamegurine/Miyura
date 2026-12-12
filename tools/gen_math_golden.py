@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: MPL-2.0
-"""生成正确舍入黄金向量。
+"""生成正确舍入黄金向量（数学真值来自 mpmath 任意精度算术）。
 
 用法：python tools/gen_math_golden.py [额外输入文件 ...]
 输出：tests/data/math_golden.txt，每行 "<函数> <输入位模式...> <期望位模式>"（十六进制）。

@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 五项摘要的编码与联动、v1.1 状态快照（SGEX 扩展区 + 112 字节元信息区）、load_state 全序校验、热更新与快照的关系。
-// 覆盖（摘要部分）、快照部分；扩展用测试构建夹具
-// 0x80000001（空）、0x80000010（拓扑+热字段，代替 X1）、0x80000011（类别 H，12 字节私有状态）、0x80000012（类别 S，8 字节）。
-// 期望值均由规格条款手算。
 #include <cstdint>
 #include <cstring>
 #include <functional>

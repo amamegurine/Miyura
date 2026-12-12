@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.4 曲线采样：常数、分段线性、按序号与按弧长、N=1 约定、逐位固定向量、报错路径。
-// 向量由 rig/tools/derive_vectors.py 独立推导（见 rig/TEST_VECTORS.md）。
 #include <cmath>
 #include <vector>
 

@@ -1,16 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M8：各册尚未自动化的物理 / 调度 / 宿主集成类一致性检查。
-// 依据（只读，期望全部由规格条款推出，不由实现反推）：
-//   S2：（后半）、（后半）
-//   S3：
-//   S5：（步进 / 预热 / advance_time / 批量均拦截，非规格化保留）
-//   S9：（Phase 0 部分）、
-//   S1：群组相关部分
-// 能经公开 C ABI 观察的一律经 ABI；速度、碰撞计数等状态块内部字段经 inst->layout 偏移读取（负载布局属实现私有，
-// 见 tests/test_m6_state.cpp 的同类写法）；邻接重力平均只能经阶段 B 内核观察，直接调用 stage_b_motion。
-// 备注（D1 之后）：创建后状态块 pending_advance 激活、M_prev 为单位阵、动态节点摩擦为 1.0f，各序列首帧用
-//   reset_mode == 2 安放姿态；速度 / 摩擦相关断言仍保持在第 2 帧之后才做。
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

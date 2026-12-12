@@ -1,20 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// v1.1 扩展框架：静态注册表、实例扩展表、调度清单与状态区布局。
-// 设计要点：
-//  1. 注册表是编译期常量表（ExtDescriptor），实例之外无任何可变全局状态。
-//     公开构建的注册表只含“已实现且有效”的核心发布扩展；阶段为空（X1–X10 于 逐个接入）。
-//     测试构建（定义 MIYURA_ENABLE_TEST_FIXTURES）额外含八类夹具，编号位于私有段，
-//     公开构建对这些编号一律返回 MIYURA_ERR_UNSUPPORTED_VERSION。
-//  2. 一个实例的扩展集合在创建时固化为 ExtTable：按 extension_id 升序存放（状态区序、
-//     拓扑摘要序），另为 12 个扩展点各建一份按静态表序排好的调度清单。
-//     调度与 extensions[] 数组排列无关。
-//  3. 扩展私有状态紧接在 1.0 基础区（StateLayout::float_end）之后，按 extension_id 升序连续存放，
-//     随现行/候选状态块一起整块提交与回滚，因此无需另设事务。
-//     快照的 "SGEX" 扩展区与 112 字节元信息区在 state_io 中由此现场组装。
-//  4. 参数块在创建期拷入实例内存（current），另预留同尺寸的热更新暂存区（staging）：
-//     miyura_update_params 先把新参数块校验并写入 staging，全部通过后再一次性 memcpy 进 current。
-//  5. 全部入口零堆分配：本文件的所有工作区都在 instance_create 的那一次分配中预留。
 #pragma once
 
 #include <cstdint>

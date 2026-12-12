@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 世界空间定向碰撞体追加与按预设 X2 自动连携 C ABI（miyura_rig.h）。无全局可变状态。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

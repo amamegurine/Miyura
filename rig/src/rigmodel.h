@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 建模期的内部数据结构与各阶段入口（骨架、候选、链、碰撞体、选择、预检、构建）。
-// 阶段次序与失效规则见 miyura_rig.h；所有阶段都是对 ModelState 的纯函数式变换，无全局状态。
 #pragma once
 #include <array>
 #include <cstdint>

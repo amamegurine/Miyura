@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 3 骨架载入：转换到权威空间、检查层级（父下标、成环）、拓扑序、诊断。
 #include <algorithm>
 #include <cmath>
 

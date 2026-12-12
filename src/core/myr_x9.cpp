@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 跨链节点-节点（复用）与可选骨段-骨段（复用）按质量反比双边推开，
-// Gauss–Seidel 就地更新；全部迭代后仅对触及节点做前向骨长修复（ext_util.h）。
 #include <cstring>
 
 #include "core/myr_collision.h"

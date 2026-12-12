@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// （rig ABI 1.3）：角色资产 .miyura 的导出与读入（第 12 节）。
-// 格式层（信封、model 子树）在 documents.cpp；本模块负责：
-//   导出：已构建模型 -> AssetDocument（bone_table = 碰撞骨表，model / 扩展块原样）+ editor.miyura_rig；
-//   读入：解析 -> 核心校验 -> 按名字绑定宿主骨架 -> 静止几何核对 -> 资产模式的 BuiltModel。
 #pragma once
 #include <cstddef>
 #include <cstdint>

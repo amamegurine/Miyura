@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.8 风与湍流：SplitMix64、格点值、值噪声、湍流采样的逐位固定向量与性质。
 #include <limits>
 // 向量由 rig/tools/derive_vectors.py 独立推导（见 rig/TEST_VECTORS.md），不是从被测实现抄来的。
 #include <cmath>

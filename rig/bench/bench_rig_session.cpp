@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// Miyura 会话层性能基准（ctest -L perf）。
-// 仅使用合成骨架与标准预置，不依赖外部资产文件；无论指标是否达标恒以 0 退出。
 #include <algorithm>
 #include <chrono>
 #include <cmath>

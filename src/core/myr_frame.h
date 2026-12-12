@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 帧载荷的统一视图与帧内容校验（第 ①②④ 阶段的载荷部分与第 ⑨ 阶段）。
-// miyura_step / miyura_warmup / miyura_advance_time 三种输入共用同一套载荷字段。
 #pragma once
 
 #include <cstdint>

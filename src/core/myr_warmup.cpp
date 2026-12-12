@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 初始姿态构建与收敛预热。
-// 在调用方给出的候选状态块上原位计算；不读不写延迟预热计数，不改 completed_steps。
 #include <cstring>
 
 #include "core/myr_stages.h"

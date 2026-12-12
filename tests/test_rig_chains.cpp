@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig 骨架载入、链发现（主干选择与各级平局、分支子链、锚点）、启发式建议、分组、拓扑兜底与手动接口。
 #include <cmath>
 #include <cstring>
 #include <string>

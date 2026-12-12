@@ -1,18 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 3 宿主约定与转换。
-// 约定：宿主矩阵一律按“列向量约定的 4x4 T”理解（p_out = T * p_in，平移在最后一列）；matrix_order 只决定它在内存里的排布：
-//   行主序：元素 (r,c) 在下标 4r+c；列主序：元素 (r,c) 在下标 4c+r（行向量约定的行主序存储等价于列主序）。
-// 转换流程（全部在 double 下做，最后单次舍入到 float）：
-//   位置  p_core = unit_scale * ( S * (p_host - reference_origin) )
-//         先逐分量减原点（一次舍入），再做轴重排与取反（有符号置换，精确），最后乘 unit_scale（一次舍入）。
-//   矩阵  R2 = S R S^T（双侧共轭，S 为有符号置换，S^-1 = S^T，元素只是重排与取反，精确），平移同位置公式。
-//   去缩放正交化：
-//     对 R2 的三列 c0,c1,c2 依次做 Gram-Schmidt：x = c0/|c0|；y = norm(c1 - (c1.x)x)；z = x cross y；
-//     点积、叉积按分量下标从左到右结合；|.| 用 double 的 sqrt（IEEE 要求正确舍入）。
-//     退化（|c0|、剩余 |y| 过小）或镜像（z.c2 <= 0，即 det(R) <= 0）一律报 NON_RIGID，不静默修补镜像。
-//   输出元素的负零一律规范成正零（加 +0.0），保证逐位稳定。
-//   宿主置 NO_ORTHONORMALIZE 时跳过正交化（仍检查有限性与底行）。
 #pragma once
 #include <cstdint>
 

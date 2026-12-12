@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X2 连接声明与 X4 扩展碰撞原语的宿主输入存储（挂在 ModelState::hostin_x24 上的不透明对象）。
-// 写入采用复制后替换（调用方持有的旧对象不被原地修改）。
 #pragma once
 #include <cstdint>
 #include <memory>

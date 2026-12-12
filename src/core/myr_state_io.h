@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 状态块快照（v1.1 按规格修订）：128 字节小端包头 + 负载
-// （基础区 + 扩展区（扩展非空时）+ 112 字节元信息区）。实现见 state_io.cpp。
 #pragma once
 
 #include <cstdint>

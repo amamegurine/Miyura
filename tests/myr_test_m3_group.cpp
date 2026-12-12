@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M3：分阶段群组管线（阶段 A/B/B′/C/D 调用/E/F.1）。全部经公开 C ABI（仅少数用例读 in_group 作内部旁证）。
-// 依据：规格。
-// 备注（D1 之后）：状态块创建后 pending_advance 激活、M_prev 为单位阵、动态节点摩擦为 1.0f。
-//   每个序列第 1 帧用 reset_mode == 2 安放姿态；碰撞体从第 2 帧起才放到位。
-// 本文件不依赖线段碰撞（segment.cpp）与朝向参考（orient.cpp）的效果：collision_mode != 0 仅用于触发群组总标志。
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

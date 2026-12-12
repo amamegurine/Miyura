@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M3 集成：群组管线 + 阶段 D 线段碰撞 + 阶段 F.2 朝向参考经公开 C ABI 同时工作。
 #include <cmath>
 #include <cstdio>
 #include <cstring>

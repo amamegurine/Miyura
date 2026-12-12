@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 创建期全序配置校验：miyura_create 与 miyura_validate_config 共用，
-// 每个失败点同时填写首个错误定位（Diag）。校验顺序严格为：
-//   ① → ② → ③ → ⑨(b)[先退化后超限] → ⑨(c) → ⑨(d) → ⑨(e) → ⑨(f) → ⑨(h1) → ⑨(h2)
-// 同层按规格文档序；①②③ 遍历按规格(iv) 截断。
-// 全程不分配堆内存、无全局可变状态，可多线程并发。
 #include <cstring>
 
 #include "core/myr_diag.h"

@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 测试共用工具（快照、热更新、摘要测试共用）。头文件内联，不单独成为测试程序。
-// 经公开 C ABI 使用核心；只在需要“戳状态块”“占用守卫”时才包含核心内部头文件（测试构建链接 miyura_test_static）。
 #pragma once
 
 #include <cstdint>

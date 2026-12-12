@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// S3 第 2 节与规格：向量与矩阵基本算子。
-// 每个算子严格按规格写出的括号结合顺序逐步求值：
-// 每一步都是单次 binary32 运算，结果立即落入单精度变量，不重排、不合并。
 #pragma once
 
 #include "myr_constants.h"

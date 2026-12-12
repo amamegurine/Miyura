@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 帧统计记录的生命周期与读出。全部在实例预留内存内，零堆分配。
 #include "core/myr_stats.h"
 
 #include <cmath>

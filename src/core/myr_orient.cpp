@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 阶段 F.2 五点朝向参考基组重算。
-// 在全部分阶段阶段 E 与单链顺序更新之后调用；只读无缩放矩阵（mat_u / term_u），只写含缩放矩阵（mat_s）。
 #include "core/myr_stages.h"
 
 namespace miyura {

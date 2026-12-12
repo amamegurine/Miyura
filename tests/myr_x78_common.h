@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X7（H1 椭圆锥）与 X8（K3 轴向弹性）测试共用工具。头文件内联，不单独成为测试程序。
-// 参考值（oracle）按规格公式在测试侧独立编码（四则运算 + 核心的正确舍入 sqrt/sin/cos/atan2，不用 libm 超越函数）。
 #pragma once
 
 #include <cstdint>

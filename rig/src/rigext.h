@@ -1,19 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 扩展注册表（rigext）。每个扩展一个 rigext_xN.cpp，向编译期注册表登记一个 ExtDesc：
-// 编号与版本、预设 / 实例级字段表、参数元数据行（由字段表生成）、预设库热字段表条目（由字段表生成）、
-// 非中性判定、参数块组装函数、热字段重写函数、贡献骨骼枚举、核心 field_code 局部码到字段的映射。
-// 本库不实现任何扩展的物理，只负责“从链与预设组装参数块、实例级设置、热更新”。语义与取值一律以*.md 为准。
-// 未接入的扩展（wired = false）在注册表里占位：预设里出现它的键报 CODE_EXT_NOT_IMPLEMENTED，不进入参数元数据表。
-// 接入一个扩展的步骤（供 X2–X10 的实现者照做）：
-//   1. 在 rigext_xN.cpp 把 kExtXN 的 wired 改为 true，填 fields[]（名称、种类、分量数、范围、中性值、元数据文字）；
-//   2. 实现 non_neutral（读 ExtBuildCtx 的逐链预设值 / 实例级设置）、assemble（输出完整参数块字节，小端无填充）；
-//      启用后块的拓扑字段（计数等）必须只由模型拓扑 + 启用集合决定，不得随预设数值变化——否则热更新会被核心拒收；
-//   3. 实现 hot_rewrite(dst, dst_bytes, src, src_bytes, commit)：校验拓扑字段（规格的“扩展拓扑投影”）逐字节相同，
-//      commit = true 时只覆盖热字段；零堆分配；
-//   4. 有骨骼贡献（X4 的 bone_id_a/b、X5 的 reference_bone_id）时实现 contributed_bones，返回骨架骨骼下标，
-//      builder 会并入碰撞骨表（升序去重），assemble 里用 ctx.bone_id(骨架骨骼下标) 取得写入块的核心骨骼 id；
-//   5. field_of_local 把核心 field_code 的低 16 位映射回 fields[] 下标（块级返回 -1），用于错误定位。
 #pragma once
 #include <cstdint>
 #include <string>

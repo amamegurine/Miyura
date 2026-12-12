@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 内部错误码与错误记录。数值与 C 头文件中的 MIYURA_RIG_CODE_* 一一对应。
 #pragma once
 #include <cstdint>
 #include <string>

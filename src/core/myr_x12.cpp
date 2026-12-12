@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 求值顺序逐字按；不使用 FMA。
 #include <cstring>
 
 #include "core/myr_collision.h"

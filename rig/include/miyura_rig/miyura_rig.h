@@ -1,26 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MIT
-/*
- * miyura_rig 公开 C ABI（rig ABI v1.5）
- *
- *
- * 纯 C11 头文件：只用定长整数、binary32 float、原生指针与纯数据结构体。
- * 约定：
- *   - 凡由调用方传入或接收的结构体，偏移 0 为 uint32_t struct_size，只能在尾部追加字段；
- *     调用方填 sizeof(本版本结构体)，库只接受 struct_size >= 本版本大小，并只读写本版本已有的字段。
- *   - 字符串一律“指针 + 字节长度”（UTF-8，不要求 NUL 结尾）。库返回的字符串由调用方按查询到的大小
- *     提供缓冲（先传 buf = NULL 查询 needed，再分配；needed 不含结尾 NUL，写入时补 NUL）。
- *   - 零全局可变状态。不同 MiyuraRigContext 可在不同线程并发使用；同一上下文的载入类调用
- *     （load_*）不得与该上下文上的其它调用并发，查询类调用之间可并发。
- *   - 调用不会让 C++ 异常越过边界；内存不足返回 MIYURA_RIG_ERR_OUT_OF_MEMORY，上下文保持调用前的状态。
- *   - 失败时不写任何输出（错误记录除外）。
- *
- * 两类接口：
- *   1. 建模期：MiyuraRigContext（本文件当前提供：规则、预设、曲线、风；宿主约定、骨架载入、链发现、分组、
- *      碰撞体映射与按链选择、初始穿插预检、模型构建与索引映射表）。
- *   2. 帧级：MiyuraRigSession（step_online / bake_offline，连续扁平数组）——由后续版本追加，
- *      入口名一律以 miyura_rig_session_ 开头，结构体一律以 MiyuraRigSession 开头，此处只声明不透明类型。
- */
 #ifndef MIYURA_RIG_MIYURA_RIG_H
 #define MIYURA_RIG_MIYURA_RIG_H
 

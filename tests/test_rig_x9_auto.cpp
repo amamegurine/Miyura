@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// [T6] X9 自动配置：类别到掩码的映射、PMX 尊重作者设定、静止零穿插门禁、用户显式配置优先。
 #include <cmath>
 #include <cstring>
 #include <string>

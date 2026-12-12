@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-/* 公开头文件按纯 C11 编译；静态断言在 C 下同样生效。并做一次 C 侧调用。 */
 #include <stdio.h>
 #include <string.h>
 

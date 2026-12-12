@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X2 连接声明 / 建议、X4 扩展碰撞原语的 C ABI（miyura_rig.h）。无全局可变状态。
-// 宿主输入存放在 ModelState::hostin_x24（hostin_x24.h），写入采用复制后替换；成功写入使已构建模型作废。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X2 相邻链横向连携（P2，整实例一次，Gauss–Seidel）。覆盖（X1 + X2 联合）。
-// 参考值（oracle）由测试侧按独立编码（四则运算 + 核心的正确舍入 sqrt，不使用 libm 超越函数）。
-// 阶段内位置经位置记录夹具观察：0x80000025 记于 P3（拉拢之后、阶段 E 之前），0x80000026 记于 P2（表序在 X2 之后）。
-// “同一前态未启用”对照以孪生实例实现：把启用实例的快照载入拓扑相同、仅静止距离全为 1.0e6f（永不作用）的孪生实例，
-// 再对二者步进同一帧；X2 无私有状态，二者仅热字段不同，快照互相兼容。
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

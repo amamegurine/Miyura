@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_update_params 与 miyura_query_digests。
-// 覆盖（两入口的失败路径哨兵）、（用夹具 0x80000010/0x80000011/0x80000012 代替 X1/X2）。
-// 期望值均由规格条款手算，见各用例注释。
 #include <atomic>
 #include <cstdint>
 #include <cstring>

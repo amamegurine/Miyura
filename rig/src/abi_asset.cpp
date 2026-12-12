@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// （rig ABI 1.3）：角色资产 .miyura 的 C ABI 薄封装。逻辑在 asset.cpp。
 #include <string>
 
 #include "abi_util.h"

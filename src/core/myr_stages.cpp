@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 阶段 A、B、E（地面、写回）、F.1 与单链顺序管线、帧内核。
 #include "core/myr_residual.h"
 #include "core/myr_stages.h"
 #include "core/myr_retention_table.h"

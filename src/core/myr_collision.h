@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 五种图元的单点碰撞（含护栏）。
-// 每个函数只做一次测试：命中返回 true 并写出推斥向量 Δp，不修改测试点。
-// 命中后的 p ← p + Δp、命中数累加与摩擦更新由调用者负责。
-// 后续线段碰撞复用 point_sphere、point_capsule、point_ellipsoid。
-// 全部算式按规格括号与结合顺序逐步求值，每步一次 binary32 运算。
 #pragma once
 
 #include <cstdint>

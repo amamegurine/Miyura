@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 热路径零堆分配。
-// 本可执行文件替换全局 operator new / delete 并按线程计数；创建实例之后，对全表入口
-// （步进、批量、时间推进、预热、延迟预热设置/读取、存取/比较状态、读输出、链信息、帧统计、布局/状态大小查询，
-// 含失败与回滚路径）的分配次数必须为 0。起另测 miyura_update_params / miyura_query_digests
-// 以及含扩展（SGEX 区）的快照存取（成功与失败路径）。
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>

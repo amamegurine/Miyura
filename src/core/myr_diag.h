@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// v1.1 首个错误定位的内部记录器。
-// 校验函数在返回首个错误码的同时调用 diag_fail 填写定位；dg 为空时零开销。
-// 所有校验路径（miyura_create、miyura_validate_config、miyura_update_params、每帧 ⑨(i)）共用同一套函数，
-// 保证返回码与定位在各入口间逐位一致。
 #pragma once
 
 #include <cstdint>

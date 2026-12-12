@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M0 最小可行演示：单链顺序管线、无碰撞、无风、无外力、MANUAL_ONLY。
-// 5 节点链，父变换正弦摆动，300 帧跑两次逐位相同；打印若干帧确认在摆动、不发散。
 #include <cmath>
 #include <cstdio>
 #include <cstring>

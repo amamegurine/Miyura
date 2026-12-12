@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 单片裙径向外法线与空链专用状态码。
 #include <cmath>
 #include <string>
 

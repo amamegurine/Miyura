@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 静止姿态几何：按 S3 的单精度算式逐项复现核心对链的构造，
-// 用来由骨架静止姿态推导 local_root_offset、base_root_rotation、rest_length、rest_local_target 与各节点帧。
-// 全部为 float，二元运算逐次舍入，不收缩；三角函数与开方调用核心的正确舍入实现（sfmath），不用 libm。
 #pragma once
 #include <array>
 #include <vector>

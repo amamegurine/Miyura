@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// rig 建链时的 C3（PASSIVE_STIFF）稳定域筛查、钳位与报告。
-// 公式与探针见 tests/test_c3_probe.cpp 与 rig/src/c3_screen.h：D = w-(w-1)eta，k = clamp(K_i/D)，d = ((1-r_wet)F_i+F_i)/D，B = (1-k)(1-d)；
-// 判定 NEG_B：B < -0.98；HK_UPPER：h_s*k > 2(1+B)-0.02；NEAR_NEUTRAL：B > 0.98 或 0 < h_s*k < 0.02（只报告）。
 #include <algorithm>
 #include <cfloat>
 #include <cmath>

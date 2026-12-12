@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// （/ 风-D1）：宿主固定物理时间栅格。
-//   1. GRID_STEP：每次调用恰为一个参考步；与 dt_seconds 无关；ref_hz=1、dt=1 时与旧路径逐位相同
-//   2. 标志校验：GRID_STEP 只允许策略 1；未知位仍报 BAD_FLAGS
-//   3. WIND_PER_SECOND：step_scale=1 与旧 wind_sample 逐位相同；F=60 与旧模式逐位相同；F=120 偶数序号与 F=60 同位置
-//   4. online / offline / 分段烘焙与快照缓存重演在栅格模式下逐位一致
-//   5. 栅格模式帧循环零堆分配
 #include <cmath>
 #include <cstdlib>
 #include <cstring>

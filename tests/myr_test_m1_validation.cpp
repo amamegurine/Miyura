@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M1 一致性检查：规格 S1 第 4 节中给出输入与期望错误码的条目。
-// 期望值照规格原文转写；失败时只报告，不改期望、不改实现。
-// 失败的步进同时检查：输出缓冲未被写（哨兵字节）、状态未变（expect_step）。
 #include <cstdint>
 #include <cstring>
 #include <string>

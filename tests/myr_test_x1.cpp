@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参考值全部来自规格推出的精确等价（静态参数对照）或测试侧独立按公式逐步计算的 oracle，不使用 libm 超越函数。
-// 的 X2 部分待 X2 落地后补测；此处以夹具扩展验证排列无关。
 #include <cstdint>
 #include <cstring>
 #include <vector>

@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 跨链目标（G10）与同伴引用（G2）C ABI（miyura_rig.h 1.5）。设置按链根骨记在 Overrides，构建时由 builder 换算写入核心。
-// 无全局可变状态。
 #include <algorithm>
 #include <array>
 #include <cstring>

@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// S8A 文档种类分派、预设库、命名规则表与匹配；Unicode 15.1.0 C+S 折叠抽查；
-// glob 病态输入性能与参考实现对照。
 #include <array>
 #include <chrono>
 #include <cmath>

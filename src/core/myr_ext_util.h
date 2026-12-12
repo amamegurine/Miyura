@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 阶段间扩展（P2/P3：X10、X2、X3、X9）共用辅助（地基）。只读取与写回调用方已暴露的数据，不引入新状态。
-//  1. 触及标记 TouchedBits：按扁平节点下标（ChainParam::flat + i）的位集，扩展在栈上构造，不入状态块。
-//  2. 仅触及节点的前向骨长修复（步 1）：p_i ← limit(p_i, p_{i-1}, s_x·L_i)，
-//     与规格无 K3 分支逐字同式（s.x * np.L），不读 K3 的 L_max；
-//     p_{i-1} 读当前最新值（前驱若亦被触及则为其刚修复后的值）。
-//  3. s_x 与“本帧已重置”读取：与核心 Ctx::scale(c).x、S.flag(c, CF_RESET_DONE) 同源。
 #pragma once
 
 #include <cstdint>

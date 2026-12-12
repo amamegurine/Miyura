@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// C3 稳定域筛查与钳位（说明见 c3_screen.h）。
 #include "c3_screen.h"
 
 #include <cfloat>

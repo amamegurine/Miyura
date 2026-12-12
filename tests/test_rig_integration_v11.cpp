@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// rig ABI 1.1 集成批次：
-//   1. 时间策略 4：默认仍为 2；校验同策略 2；未知值拒收；输出为策略 2 推迟一个固定子步；离线烘焙拒收
-//   2. 会话诊断位：未知位拒收；开启后残差掩码非零、输出与快照逐位不变；update_params 后仍记录
-//   3. 核心帧统计转调：尺寸、空指针与链号校验；与直调核心逐字节相同；MiyuraRigFrameStats 仍为 32 字节
-//   4. 构建位 1024 / 2048：只按位或、不覆盖既有位；512 仍拒收；热更新后保持
 #include <cmath>
 #include <cstring>
 #include <vector>

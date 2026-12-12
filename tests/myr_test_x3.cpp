@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参考值（oracle）按在测试侧独立编码（核心 vecmath 的 transform/inverse_point/limit 与正确舍入 sqrt）。
-// 观测方法：未启用 X3 的对照实例 A 在 P2 末尾（夹具排在 X3 之后）读得“X3 之前”的节点位置，作为 oracle 输入；
-// 启用实例 B 在 P3 读得结果，二者从同一前态出发。
 #include <cmath>
 #include <cstdint>
 #include <cstring>

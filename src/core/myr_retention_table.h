@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 行为档案 2 保留率表。表内容由 tools/gen_retention_table.py 生成并核对 SHA-256。
 #pragma once
 
 #include <cstdint>

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 扩展注册表汇总与通用辅助（实例级设置、启用集合、预设库热字段表生成）。
 #include "rigext.h"
 
 #include <algorithm>

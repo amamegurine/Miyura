@@ -1,12 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// rig ABI 1.2：X4 第 2 版几何保持 / 速度历史。
-//   1. 默认（无保持字段或全 0）：X4 仍为版本 1，块与改动前逐字节相同
-//   2. 保持开 + 恰 1 个绑定平面：版本 2，保持记录 { chain, collider, flags } 正确，记录按链升序
-//   3. 会话与手工组装的核心实例逐位一致；快照包头次版本 2；版本 2 全 flags 0 与版本 1 输出逐位相同
-//   4. 多于 1 个平面报 CODE_X4_KEEP_AMBIGUOUS_PLANE（保持关的链不受限）；0 个平面不发记录、仍为版本 1
-//   5. GEOM_KEEP 与实例启用的 X7 冲突（本库 X7 启用后对全部链发记录）；VEL_HISTORY 单独可与 X7 共存
-//   6. 热更新：非零 flags 互切为热更新；0 <-> 非零、保持链集合变化、平面下标变化均为拓扑改动
 #include <array>
 #include <cstring>
 #include <memory>

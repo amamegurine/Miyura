@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 宿主约定（矩阵与坐标系）到权威空间的转换实现（接口见 hostconv.h）。
 #include "hostconv.h"
 
 #include <algorithm>

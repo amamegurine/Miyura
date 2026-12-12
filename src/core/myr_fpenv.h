@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 硬件浮点环境检查。地基文件。
 #pragma once
 
 namespace miyura {

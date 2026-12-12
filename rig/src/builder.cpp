@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.7 模型构建：由链、预设曲线、碰撞体选择生成完整的 MiyuraModelDesc 与索引映射表，并用核心 miyura_create 验证。
 #include <algorithm>
 #include <charconv>
 #include <cmath>

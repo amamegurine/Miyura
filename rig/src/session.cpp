@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 帧级会话（MiyuraRigSession）实现（5 节）。
-// 严格遵循确定性、实例级线程安全、失败原子性与零堆分配（热路径无容器扩容、无 std::string 构造）。
 #include "session.h"
 
 #include <algorithm>

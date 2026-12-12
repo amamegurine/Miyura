@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：16 字节头 { struct_size, n_k, n_d, n_g } 后接三个 float 数组（全局非根节点序，长 T）。
-// 约定（本库选择，规格允许）：启用后三个数组一律以完整长度 T 提供（计数不取 0）。原因：计数是拓扑字段，
-// 取 0 与取 T 互相切换需要重建会话；全长数组使“全 1.0”可以在不重建会话的情况下经 update_params 热更新为任意倍数。
-// 全 1.0 与缺省行为逐位相同。
 #include <cmath>
 #include <cstring>
 

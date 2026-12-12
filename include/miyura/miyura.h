@@ -1,12 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MIT
-/*
- * Miyura 公开 C ABI（ABI v1.0，参考档案 v1）
- *
- *
- * 纯 C11 头文件：只用定长整数、binary32 float、原生指针与纯数据结构体。
- * 结构体成员顺序与字节偏移由规格锁定；文末静态断言逐字段核对（64 位指针）。
- */
 #ifndef MIYURA_MIYURA_H
 #define MIYURA_MIYURA_H
 

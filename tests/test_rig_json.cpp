@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 严格 JSON 解析器：合法文档、全部报错路径（错误码、偏移、行列、JSON 指针）、深度上限、数字。
 #include <cmath>
 #include <string>
 

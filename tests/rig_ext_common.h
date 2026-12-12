@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 扩展参数测试共用：合成场景（裙摆 4 链 + 马尾 1 链，含球 / 胶囊碰撞体）、带 extensions 的预设生成、
-// 直接驱动核心实例的小工具（绕过会话，用于“与手工组装参数块的核心实例逐位一致”的对照）。
 #pragma once
 #include <cmath>
 #include <cstring>

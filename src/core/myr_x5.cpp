@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 每链 72 字节私有状态：has_prev_ref（u32）、M_ref_prev（16 × f32，行主序）、fade_remaining（u32）。
 #include <cstring>
 
 #include "core/myr_ext_points.h"

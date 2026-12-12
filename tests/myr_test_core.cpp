@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 地基验收：版本查询、create/destroy 往返、创建期与帧校验错误码、初态读取、
-// 失败零写入、负零步长等价、跳过短路、浮点环境拦截。
 #include <cstring>
 
 #include <xmmintrin.h>

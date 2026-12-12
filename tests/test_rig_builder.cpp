@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig 模型构建：合成骨架（裙摆环形 8 链、双马尾长链带分叉、拓扑兜底链、碰撞体）构建出的模型能被核心创建并步进；
-// 静止姿态下零 dt 步进的输出与骨架静止头位置一致；字段取值、映射表、铰链静止角报告、选项、失败定位。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

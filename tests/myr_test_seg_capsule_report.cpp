@@ -1,12 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 验收 5（报告型，不设通过线）：段对胶囊求值与double 参考实现的对照。
-// 参考实现只依据几何定义：线段与胶囊轴线段的最短距离按 double 计算（标准的线段—线段最近点求解），
-// 距离小于 R 即为“内点”情形（骨段有一部分在胶囊内）；最短推出量 = R - 距离。
-// 被测入口为 core 的 seg_capsule_eval（档案 1），SEG_CAPSULE_DIMLESS 关 / 开各报一次。
-// 抽样口径：固定种子；骨段长、胶囊轴长在 [0.002, 0.02] m 均匀，
-// 胶囊半径 + 节点半径 R 在 [0.001, 0.004] m 均匀，方向在单位球面均匀；骨段中点放在胶囊轴中点 R 范围的立方体内。
-// 另有一组只取夹角小于 0.05 rad 的近平行样本，单独报告。
 
 #include <cmath>
 #include <cstdint>

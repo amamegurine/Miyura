@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 扩展注册表与实例级设置的 C ABI 薄封装。无全局可变状态。
 #include <cstring>
 #include <string_view>
 

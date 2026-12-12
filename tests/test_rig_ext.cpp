@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 扩展注册表、预设 "extensions"、实例级设置与显式启用、启用规则与参数块组装、碰撞骨并集、
-// S8A 预设库默认热字段表、validate_config 定位映射。物理等价与热更新见 test_rig_ext_session.cpp。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

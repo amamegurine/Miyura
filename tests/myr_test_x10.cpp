@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参考值（oracle）按在测试侧独立编码（四则运算 + 核心 limit/sqrt_f32），另有可手算的容差断言。
 #include <cstdint>
 #include <cstring>
 #include <string>

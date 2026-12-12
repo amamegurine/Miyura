@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 实例与状态块。一个实例对应一次分配的一整块连续内存：
-//   [MiyuraInstance 头][不可变模型数组][状态块（现行）][候选状态块][每帧临时区]
-// 状态块本身是连续字节：前段为整数区，后段为全部 binary32 字段组成的浮点区
-// （的非有限数检查只需扫描浮点区）。实例之外没有任何可变状态。
 #pragma once
 
 #include <atomic>

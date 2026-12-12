@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// C3（PASSIVE_STIFF）建链期稳定域筛查与钳位（见 miyura_rig.h 的 MiyuraRigC3ScreenEntry）。
-// 单段闭环（静止根、单游离点、无外力）：D = w - (w-1)*eta；k = clamp(K_i/D, 0, 1)；d = ((1-r_wet)*F_i + F_i)/D；B = (1-k)(1-d)；
-// J = [[1-h*k, h*B], [-k, B]]（det J = B，tr J = 1 - h*k + B）；稳定域 |B| < 1、0 < h*k < 2(1+B)，余量 0.02。
-// 多段链无反向反馈时为块下三角，逐节点用本节点的对角块筛查。F_i = clamp((1-r_air)*s_d, 0, 1)、K_i = k_stiff*s_k 取 X1 作用之后的值。
-// 钳位只改 X1 逐节点倍乘（s_d 压低阻尼、s_k 降低刚度），不改任何核心参数；全部 binary32，无超越函数。
 #pragma once
 #include "rigext.h"
 #include "rigmodel.h"

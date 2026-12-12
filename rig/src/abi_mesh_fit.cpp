@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 蒙皮网格拟合身体碰撞体 C ABI（miyura_rig.h）。无全局可变状态。
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

@@ -1,12 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// （rig ABI 1.3）：角色资产 .miyura 的导出 / 读入（第 12 节）。全部为合成数据：
-//   1. 往返逐位：合成场景（X1 + 手填碰撞体）、X4 v2（keep + 世界平面，(i)）、PMX 刚体（X2 横向连携）、
-//      FBX 网格拟合（头部拟合胶囊）四条路径：直接烘焙 == 导出 -> 新上下文读入 -> 烘焙；十进制与 hex_f32 两种编码；
-//   2. 再导出幂等（资产模式导出 == 原导出）；编辑状态恢复（规则 / 预设原文）；资产信息；
-//   3. 资产模式契约：update_params -> WRONG_STATE；任一流水线调用退出资产模式，重新分析后与原模型逐位一致；
-//   4. 绑定反例：缺绑定 420、骨名缺失 421、重名 422、拓扑不符 423、静止偏差 424（及 ALLOW 放行与警告计数）；
-//      格式错误、状态错误、参数错误；失败原子（上下文不变）；两段式缓冲。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

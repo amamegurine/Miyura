@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 预设 JSON 的解析、逐字段校验与导出实现（接口见 preset.h）。
 #include "preset.h"
 
 #include <cmath>

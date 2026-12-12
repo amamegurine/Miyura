@@ -1,13 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 相邻裙片与背挡：G10 跨链目标链、G2 同伴引用、G3 X3 自动包络 / 径向背挡、G11 X4 自动内含形状与渐细肢体胶囊，
-// 以及六项（X2 / X9 / G10 / G2 / G3 / G11）相互作用。全部为合成数据：
-//   1. G10：auto_target_chains 在环上开环成链（目标链号 < 本链）；静姿零穿插门禁；显式设置、自指 / 成环拒收；
-//      目标链发现序在后时模型链序稳定拓扑重排；无目标时链序不变；
-//   2. G2：设置期校验（根节点、自链、重复、> 16）、构建期校验（越界）；写入核心节点描述（模型链号）；.miyura 往返无损；
-//   3. G3：auto_envelope_ratio 派生 max(0.15, ratio * s_i)；auto_radial_backstop 派生平面；本链有自动内含形状时不再自动包络；
-//   4. G11：自动内含形状只被本链选中、set_x4_prims 整体替换时保留、CLEAR 删除；TAPERED_LIMBS 对渐细大腿出 X4 渐细胶囊；
-//   5. 六项全开：构建成功、烘焙有限、两次逐位一致、导出读入后烘焙逐位一致、再导出幂等。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X5 每链参考骨与 X10 每帧抓取目标的宿主输入（内部）。ModelState::hostin_x510 持有 HostIn510（不透明存储）。
 #pragma once
 #include <cstdint>
 #include <memory>

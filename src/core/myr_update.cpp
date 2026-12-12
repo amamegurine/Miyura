@@ -1,12 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_update_params 的核心。见 update.h。
-// TI / HP 划分严格按规格表（rotation_axis_order、compute_mode、first_pass_priority、stage_a_refresh_matrices、
-// collision_mode 为拓扑）。⑨(j) 遇首个 TI 差异返回 INVALID_ARGUMENT（stage 9、substage 10），
-// 核心部分按规格文档序（配置 → 时间适配 → 模型 → 逐链〔链头 → 非根节点 → 主碰撞体 → 二级碰撞体〕），
-// 扩展层随后：计数 → 按 extensions[] 下标升序逐条（id、version、拓扑投影）。
-// 原子性：先把新 HP 构建到 model_staging 与各扩展 params_staging，之后一次性 memcpy 提交；
-// 提交点之后无任何可失败操作。状态块、帧统计、碰撞缓存、read_output 均不触碰。
 #include "core/myr_update.h"
 
 #include <cstring>

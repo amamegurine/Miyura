@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// M1 碰撞部分：五形状点碰撞（点碰撞部分）、静态缓存刷新、动态附加点碰撞（带摩擦）、
-// 经公开 C ABI 的集成测试。
 #include <cmath>
 #include <cstring>
 

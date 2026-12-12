@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// [T2] 不依赖骨名的通用骨架分类与链预设几何分类。
-// 1) 死枝：子树有效蒙皮顶点数（权重 > 0.05）< 3 -> NONPHYSICAL。
-// 2) 人形：厚子树（>= 3% 蒙皮权重）里找头（中面、0.72~0.93 H）、一对腿（落地、镜像）、一对臂（横向伸出），
-//    其祖先链与肢体内的厚骨为 BODY_MAJOR；肢体内与头 / 躯干上的短小附属（手指、脚趾、扭转骨、面部骨）为 BODY_MINOR。
-// 3) 其余 -> SECONDARY；未识别出人形时静态道具全部 NONPHYSICAL（除非有动画标志或命中通用物理命名提示）。
-// 所有阈值集中在下面的命名常量里，报告里的“阈值清单”即这一段。
 #include "classify.h"
 
 #include <algorithm>

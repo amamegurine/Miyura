@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig 建模期测试用的合成骨架与上下文构造工具。宿主约定取“与权威空间相同”（double、行主序、骨段沿 +X、米），
-// 其他约定的组合在 test_rig_hostconv.cpp 里单独验证。
 #pragma once
 #include <cmath>
 #include <cstring>

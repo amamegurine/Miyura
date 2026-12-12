@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：16 字节头 { struct_size, chain_count(M), attenuation_count(A), reserved }，
-// 后接 M 条链记录（direction[3]、magnitude_scale，各 16 字节）与 A 条节点衰减记录（rest_center[3]、radius、min_factor，各 20 字节）。
-// 约定（本库选择，规格允许 A 取 0 或 T）：启用后 attenuation_count 一律取 T（拓扑字段只由模型拓扑决定），
-// 使 radius / rest_center / min_factor 可经 update_params 热更新；radius = -1.0f 的节点即禁用静止保型（对全 -1 的链早退）。
-// 预设字段：direction（逐链向量）、magnitude_scale（逐链标量）、radius / min_factor / rest_center_x|y|z（逐节点曲线）。
-// 未给 rest_center 的分量时取静止姿态下节点在链根局部空间的位置；未给 min_factor 取 1.0（无衰减）。
 #include <cmath>
 #include <cstring>
 

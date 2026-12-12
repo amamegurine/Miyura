@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 每帧数据块经通道传入（HookCtx::frame_block）；⑨(i2) 由 x10_validate_frame 校验。
 #include <cstring>
 
 #include "core/myr_ext_points.h"

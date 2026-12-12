@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 扩展注册入口：X1–X10 各自在 src/core/ext_xN.cpp 中定义描述符（编号 1..10）。
-// 尚未实现的扩展返回 nullptr，核心按未知扩展拒收（③ EXT_ID → MIYURA_ERR_UNSUPPORTED_VERSION）。
-// 每个扩展只改自己的 ext_xN.cpp（及可选的 ext_xN.h），不改本文件与 ext.cpp，以便并行实现。
 #pragma once
 
 #include "core/myr_ext.h"

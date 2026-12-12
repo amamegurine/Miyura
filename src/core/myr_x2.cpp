@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 确定性 Gauss–Seidel：外层迭代 → 连接下标升序 → 配对序号升序，就地更新；随后仅触及节点骨长修复。
 #include <cstring>
 
 #include "core/myr_ext_points.h"

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 测试底座：最小测试框架、逐位比较工具、“同一输入跑两遍逐位相同”工具。
 #pragma once
 
 #include <cstdint>

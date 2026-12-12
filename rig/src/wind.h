@@ -1,26 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.8 风与湍流。全部为纯函数：无全局状态，调用中不分配内存，同输入逐位同输出。
-// 求值定义（顺序固定，每个二元运算单独舍入，不收缩 FMA）：
-//   mix(z)            = SplitMix64 终结函数：
-//                       z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
-//                       z = (z ^ (z >> 27)) * 0x94D049BB133111EB
-//                       return z ^ (z >> 31)                       （uint64 回绕）
-//   counter_hash(seed, a, b) = mix( mix(seed + G*(a+1)) + G*(b+1) ),  G = 0x9E3779B97F4A7C15
-//   lattice_value(seed, axis, cell) = (float)(counter_hash(seed, axis, (uint64)cell) >> 40) * 2^-23 - 1
-//                       -> k * 2^-23，k in [-2^23, 2^23)，即 [-1, 1) 内精确可表示的值
-//   noise1d(seed, axis, x): c = floor(x)，t = x - c（精确），
-//                       s = t*t*(3 - 2t)  （先算 a=2t，b=3-a，q=t*t，s=q*b；再夹到 [0,1]）
-//                       v0 = lattice(c)，v1 = lattice(c+1)，d = v1 - v0（精确），result = v0 + d*s
-//   湍流（链 c、帧 f）:
-//       pos = (float)f * frequency
-//       u   = (float)(counter_hash(seed, 0x100, c) >> 40) * 2^-24          // [0,1)
-//       off = (1 - sync) * (u * 1024)                                      // 同步率 1 时各链相位相同
-//       x   = pos + off
-//       out[axis] = base[axis] + amplitude * noise1d(seed, axis, x)        // axis = 0,1,2
-// 同步率 sync 控制各链的相位偏移：1 表示所有链读同一条噪声曲线，0 表示每链相位偏移最多 1024 格。
-// frequency 的单位是“每帧前进的格点数”（旧模式）。栅格模式（WIND_PER_SECOND）下 pos = frame × (frequency × 60 / F)：
-// frame 为栅格序号，frequency 按 60 Hz 标定、与宿主帧率无关（见 wind_sample_k）。
 #pragma once
 #include <cstdint>
 

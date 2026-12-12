@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 风与湍流的求值实现，纯函数、逐位可复现（接口见 wind.h）。
 #include "wind.h"
 
 #include <cmath>

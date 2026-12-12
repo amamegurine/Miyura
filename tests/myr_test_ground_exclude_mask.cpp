@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 核心改动的合成向量测试：地面最后写者、节点排除掩码、X7 第 2 版、X4 第 4 版、X12。
 #include <cmath>
 #include <cstdio>
 #include <cstddef>

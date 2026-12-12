@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig C ABI：句柄生命周期、载入的原子性、分组 / 预设 / 曲线 / 风入口、错误记录、结构体版本化。
 #include <cmath>
 #include <cstring>
 #include <fstream>

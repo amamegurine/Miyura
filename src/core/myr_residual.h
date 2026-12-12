@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 提交后残差诊断。最后改写者跟踪与九族残差、超阈 / 冲突计数。
-// 只读物理量：不改变任何求值顺序、输出、状态块与错误码；工作区在创建期一律预留（instance.cpp）。
 #pragma once
 
 #include <cstdint>

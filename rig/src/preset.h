@@ -1,56 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 4.4 预设。JSON 格式（schema_version = 1），未知字段一律报错：
-// {
-//   "schema_version": 1,
-//   "presets": [ {
-//       "name": "skirt",                       // 必填，非空，文件内唯一
-//       "note": "...",                         // 可选
-//       "label": "...",                        // 可选：界面显示名；缺省时界面回落 name
-//       "chain": {                             // 必填，且下列 8 项全部必填
-//           "gravity": >=0, "stiffness": >=0, "air_resistance": [0,1], "wetness": [0,1],
-//           "wind_coeff": >=0, "chain_friction": >=0,
-//           "move_cancel": -1 或 [0,1], "collision_mode": 0|1|2,
-//           // 高级可选字段（缺省 = 旧行为；导出只写非缺省值）：
-//           "directional_force_dir": [x, y, z] 有限（链父变换局部方向，宿主轴系；构建时轴映射并单位化；全 0 = 无方向力），
-//           "compute_mode": 0|1|2（0 AUTO）, "first_pass_priority": 0|1（缺省 1），
-//           "retention_k": 整数 0..256（只在构建选项 profile_version = 2 时写入核心，档案 2 须 >= 1） },
-//       "nodes": {                             // 必填；下列 9 条曲线全部必填（见下）
-//           "collision_radius": >=0, "weight": >=1e-6 (位模式 0x358637bd),
-//           "inertia_cancel": [0,1],
-//           "hinge_min": [曲线, 曲线], "hinge_max": [曲线, 曲线]   // 两个铰链轴，逐点要求 min <= max，有限
-//           "directional_force_mag": 有限, "directional_force_scale": >=0,
-//           // X1 逐节点倍乘（旧写法，仍接受，可选，默认常数 1，值域 [+0, 1000]，等价于 extensions.x1；
-//           // 与 extensions.x1 同时给出报 CODE_EXT_CONFLICT）：
-//           "stiffness_scale", "damping_scale", "gravity_scale" },
-//       "extensions": {                        // 可选：键名取自扩展注册表（"x1"…）
-//           "x1": { "stiffness_scale": 曲线, "damping_scale": 曲线, "gravity_scale": 曲线 }  // 各项可选
-//       },                                     // 未知键 / 未接入扩展 / 实例级字段均报错（带 JSON 路径）
-//       "wind": { "seed": 整数 0..2^64-1, "frequency": >=0, "amplitude": >=0, "sync": [0,1] },  // 可选，四项齐全
-//       // 铰链曲率缩放（可选，数据化；缺省 = 不缩放，铰链半宽取曲线值）。每节半宽 w = 两轴 (max-min)/2 的平均：
-//       // w <= apply_max_halfwidth 时取 clamp(w * 节长 / ref_length, min_halfwidth, max_halfwidth)，否则保持曲线值；
-//       // 被缩放节的半宽合计 < chain_min_total 时按合计比例放大（单节封顶 node_cap）。
-//       // short_chain（可选）：节点数 <= max_nodes 的链，第 1 节半宽 first、其余 rest，不再按曲率缩放。
-//       // curl_protect（可选）：静止折角 >= min_angle 的关节，半宽 = clamp(ratio * 折角, min_halfwidth, max_halfwidth)。
-//       "hinge_curvature": { "ref_length": >0, "apply_max_halfwidth": >0, "min_halfwidth": >=0, "max_halfwidth": >= min,
-//                            "chain_min_total": >=0, "node_cap": >0,
-//                            "short_chain": { "max_nodes": 整数 2..64, "first": >=0, "rest": >=0 },
-//                            "curl_protect": { "min_angle": >=0, "ratio": >=0, "min_halfwidth": >=0, "max_halfwidth": >= min } },
-//       // 径向非对称铰链（可选，裙摆保形）：同预设的链根相对“环中心”（同预设链根的平均位置）的水平外法线，被定为链根标架的
-//       // 局部 +Y 轴，故第二个铰链角 theta1 的正向 = 向外、负向 = 向内。以下为相对静止角的限位（弧度，>= 0）：
-//       // theta1 in [-inward, +outward]，theta0（切向）in [-tangent, +tangent]。
-//       "hinge_radial": { "inward": >=0, "outward": >=0, "tangent": >=0 },
-//       // X1 逐节点刚度曲线（可选）：k_i = k_root*(1-u)^3.5 + k_mid + k_curl*smoothstep(curl_lo, curl_hi, theta_i^0)
-//       // ref_seg_length（可选，米，>= 0，默认 0 = 关闭，导出只写非零值）：链均骨长 L_mean > ref_seg_length 时
-//       // r = ref/L_mean, s_L = max(0.10, r*r)；k_root、k_mid 乘 s_L，k_curl 乘 r（只降不升）。
-//       "stiffness_profile": { "k_root": >=0, "k_mid": >=0, "k_curl": >=0, "curl_lo": >=0, "curl_hi": > curl_lo, "ref_seg_length": >=0 },
-//       // 节点碰撞外扩余量（可选，米，>= 0，默认 0）：先外扩再做静止间隙截断
-//       "collision_margin": >=0
-//   } ]
-// }
-// 曲线 = 数字（常数）或 {"keys": [[t, v], ...]}：2..64 个点，t 严格升序且在 [0,1]；
-// 每个 v 都按字段的取值范围校验（线性插值不会越出两端点之间，采样结果另外夹回该区间）。
-// 整数字段必须是整数词法（"1.0" 与 "1e0" 都不接受）。
 #pragma once
 #include <string>
 #include <string_view>

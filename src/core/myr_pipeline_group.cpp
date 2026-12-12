@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 分阶段群组管线（阶段 A 至 E + F.1）。
-// 阶段优先、按链号升序；一律使用 x.dt_eff。
-// 帧首准备、单链循环、F.2、completed_steps 由 step_kernel 负责。
 #include "core/myr_collision.h"
 #include "core/myr_residual.h"
 #include "core/myr_stages.h"

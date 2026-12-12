@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 预设编辑与导出的 C ABI 薄封装（miyura_rig.h）。无全局可变状态。
-// 校验、取值范围与导出文本全部在 preset.{h,cpp}；这里只做参数检查、写入与“载入同一契约”的自动重新派生。
 #include <string>
 #include <string_view>
 #include <utility>

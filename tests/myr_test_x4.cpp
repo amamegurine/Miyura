@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参考值：测试侧按独立编码的 oracle（四则运算 + 核心正确舍入 sqrt，点变换取核心）。
-// 两种观测：
-//  (1) 直接调用：经描述符 hook 以手工构造的视图（CInlineView/DInlineView/V1View）逐条核验求值、命中副作用与接触记录；
-//  (2) 管线：位置记录夹具（0x80000025/26）与“未启用 X4 的孪生实例”对照，覆盖分阶段群组与单链顺序两条管线。
 #include <algorithm>
 #include <cstdint>
 #include <cstring>

@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 阶段 D 线段碰撞。球体 / 胶囊 / 椭球三形状的线段最近点与推斥，
-// 层内累计均分写回、两端点加权累加与固定根保护。
-// 点测试复用 collision.h 的 point_sphere、point_capsule、point_ellipsoid。
-// 扩展贡献者经 D-内联扩展点调度（segment_bone），扩展全关时为空操作。
 #include "core/myr_collision.h"
 #include "core/myr_residual.h"
 #include "core/myr_stages.h"

@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// [T2] 不依赖骨名的通用骨架分类与链预设几何分类（重构阶段 2）。
-// 判据只用拓扑、静止几何、蒙皮权重；骨名只在“未识别出人形”的回退里作为通用物理命名提示。
 #pragma once
 #include <vector>
 

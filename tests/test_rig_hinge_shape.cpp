@@ -1,10 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// miyura_rig 铰链形状（T5）：
-//  1. 核心两轴铰链对第 1 节点（相对链根基矩阵）生效——2 节点单链在重力下的最大下垂角由铰链限位决定；
-//  2. 两个铰链角的方向约定（theta0 绕局部 Y、theta1 绕局部 Z）与径向非对称限位：前后左右各一片裙，向内锁、向外放开；
-//  3. 曲率缩放数据化（预设 hinge_curvature）后，默认参数的结果与历史硬编码算式逐位一致；
-//  4. 默认预设文件载入、导出再载入往返，裙摆带径向铰链与 X5 默认值。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 内部错误码到英文消息文本的映射（接口见 errors.h）。
 #include "errors.h"
 
 namespace miyura_rig {

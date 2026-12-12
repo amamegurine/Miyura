@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// Unicode 简单大小写折叠的实现（接口与数据来源见 casefold.h，折叠表见 casefold_cs_table.inc）。
 #include "casefold.h"
 
 #include <cstdint>

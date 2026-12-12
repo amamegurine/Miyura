@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 预设编辑 / 读出 / 导出的 C ABI（miyura_rig.h）与参数、预设的中文显示名。
-// 覆盖：各类参数（链级、曲线、hinge 数组、wind、扩展）的 set / get；越界与类型错误带字段名；实例级字段拒收；
-// 修改后 update_params 与“用导出 JSON 重建实例 + 载入快照后继续”逐位一致且零堆分配；export -> load 往返逐位一致；
-// 每个参数都有中文显示名且不重名。
 #include <cmath>
 #include <cstring>
 #include <initializer_list>

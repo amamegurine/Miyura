@@ -1,11 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 参数块（小端、无填充）：16 字节头 { struct_size = 16 + 8M, chain_count M, reserved0 = 0, reserved1 = 0 }
-// 后接 M 条 8 字节记录 { chain（拓扑，严格升序）, flags（热；位 0 SKIP_C4_SEGMENTS）}。
-// 预设字段（逐链）：enabled（0 / 1，拓扑：决定链是否列入记录；0 与 1 互切须重建会话）、skip_c4_segments（0 / 1，热）。
-// 列入的链须属于分阶段群组管线（0x0014，核心以推导判定；本库链恒为 compute_mode = AUTO，
-// 有静态碰撞体且 collision_mode != 0 的链通常落在群组管线）；不满足时核心拒收，错误定位到 enabled。
-// 实际生效还要求链标志 POST_P3_STATIC（C4，自动 X9 注入）。
 #include <cstring>
 
 #include "rigext.h"

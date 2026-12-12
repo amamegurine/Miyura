@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 建模期上下文：规则、预设与 全部建模状态。
 #pragma once
 #include "preset.h"
 #include "rigmodel.h"

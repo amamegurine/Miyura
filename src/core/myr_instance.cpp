@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 实例的一次性连续分配、状态块布局与初态。
 #include "core/myr_instance.h"
 #include "core/myr_digest.h"
 #include "core/myr_stats.h"

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 核心库内置的单一 SHA-256（FIPS 180-4）。地基文件。
 #pragma once
 
 #include <cstddef>

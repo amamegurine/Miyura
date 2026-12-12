@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 帧内核的共享上下文与各阶段函数。
-// 单链顺序管线与分阶段群组管线共用这些阶段函数；新增阶段（碰撞、群组、朝向参考）
-// 在各自的 .cpp 中实现这里声明的函数。上下文结构与阶段函数签名属于地基接口。
 #pragma once
 
 #include <cstdint>

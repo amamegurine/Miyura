@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 十二个扩展点调度接入、每帧扩展通道 ⑨(i)、预热抑制与规格夹具的测试。
-// (5)(6)(7)(8)。
-// 全部行为验证依赖测试构建夹具（src/core/myr_ext.cpp，0x80000020 起）；阶段核心没有真实扩展。
-// （X2/X9 跨链依赖）、（X1–X10 全集中性）随 真实扩展补测。
 #include <cstdint>
 #include <cstring>
 #include <string>

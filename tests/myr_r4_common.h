@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// 共用：X1/X6 测试的参数块构造、60 帧综合场景（重置、暂停、零步长、延迟/立即预热、策略 2 多子步、热更新、存档恢复）。
 #pragma once
 
 #include <cstdint>

@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// X1 端到端。物理等价（与手工组装同一参数块的核心实例逐位一致）、全中性与旧行为逐字节一致、
-// 在线 / 整段离线 / 分段离线逐位一致、真实参数热更新（与“重建实例 + 载入快照”逐位一致、状态不清空、零堆分配）、
-// 拓扑改动与核心拒收的映射。
 #include <algorithm>
 #include <cmath>
 #include <cstring>

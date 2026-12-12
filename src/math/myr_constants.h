@@ -1,8 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// S6 常量表：全部按 IEEE 754 binary32 位模式定义。
-// C++17 下没有 constexpr 的 bit_cast，因此常量改用十六进制浮点字面量书写；
-// 每个字面量的位模式已逐一核对，与注释中的位模式完全一致（见 tests/test_math.cpp）。
 #pragma once
 
 #include <cstdint>

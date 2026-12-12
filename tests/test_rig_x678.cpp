@@ -1,9 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-// r5a：扩展 X6（广义重力与静止保型）、X7（平滑椭圆锥角度约束）、X8（轴向弹性伸缩）在 miyura_rig 中的接入。
-// 预设解析与报错路径、非中性启用 / 全中性不启用、与手工组装参数块的核心实例逐位一致、
-// 在线 / 整段离线 / 分段离线逐位一致、真实热更新（与重建 + 载入快照逐位一致、零堆分配）、拓扑改动被拒、
-// validate_config 定位映射；全部与 X1 同时启用。
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
