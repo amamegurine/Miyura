@@ -1,0 +1,63 @@
+# build outputs
+build/
+out/
+bin/
+obj/
+*.dll
+*.lib
+*.exe
+*.pdb
+*.obj
+*.ilk
+*.exp
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+
+# editors / OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# local test assets (models, motions, scenes, media, archives)
+local_assets/
+*.pmx
+*.pmd
+*.vmd
+*.vpd
+*.fbx
+*.vrm
+*.glb
+*.gltf
+*.blend
+*.blend1
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.zip
+*.7z
+*.rar
+*.psd
+*.exr
+*.tga
+*.dds
+
+# logs, temp and merge leftovers
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+
+# secrets and machine-specific config
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+settings.local.json

@@ -1,0 +1,85 @@
+{
+  "schema": "miyura.asset/1",
+  "metadata": {
+    "created_abi": { "major": 1, "minor": 1 },
+    "profile_version": 1,
+    "extensions": [],
+    "migration_history": []
+  },
+  "coordinate_system": {
+    "handedness": "right",
+    "up_axis": "+Y",
+    "bone_axis": "+X",
+    "unit": "meter"
+  },
+  "float_encoding": "decimal_shortest",
+  "bone_table": [
+    { "bone_id": 0, "name": "root" },
+    { "bone_id": 1, "name": "head" }
+  ],
+  "model": {
+    "chains": [
+      {
+        "has_external_parent": 1,
+        "collision_mode": 0,
+        "compute_mode": 0,
+        "first_pass_priority": 0,
+        "stage_a_refresh_matrices": 0,
+        "has_terminal_bone": 0,
+        "parent_ref": { "chain_index": 0, "node_index": 0, "is_terminal": 0 },
+        "target_chain_index": -1,
+        "root_radius": 0.02,
+        "terminal_length": 0,
+        "local_root_offset": [0, 0, 0],
+        "base_root_rotation": [0, 0, 0],
+        "init_root_rotation": [0, 0, 0],
+        "directional_force_dir_local": [0, 0, 0],
+        "gravity": 0.5,
+        "stiffness": 0.3,
+        "wind_coeff": 0.5,
+        "chain_friction": 0.5,
+        "air_resistance": 0.1,
+        "wetness": 0,
+        "move_cancel": 0,
+        "nodes": [
+          {
+            "rest_length": 0.1,
+            "collision_radius": 0.02,
+            "weight": 1,
+            "inertia_cancel": 0,
+            "rest_local_target": [0.1, 0, 0],
+            "directional_force_mag": 0,
+            "directional_force_scale": 1,
+            "hinge_min": [-0.5, -0.5],
+            "hinge_max": [0.5, 0.5],
+            "rotation_axis_order": 0,
+            "companions": [],
+            "orient_ref": {
+              "enabled": 0,
+              "target_n": { "chain_index": 0, "node_index": 0, "is_terminal": 0 },
+              "target_u": { "chain_index": 0, "node_index": 0, "is_terminal": 0 },
+              "target_d": { "chain_index": 0, "node_index": 0, "is_terminal": 0 },
+              "target_l": { "chain_index": 0, "node_index": 0, "is_terminal": 0 },
+              "target_r": { "chain_index": 0, "node_index": 0, "is_terminal": 0 },
+              "local_correction": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            }
+          }
+        ],
+        "primary_colliders": [
+          {
+            "type": 1,
+            "bone_id_a": 1,
+            "bone_id_b": 4294967295,
+            "radius": 0.08,
+            "point_a": [0, 0.1, 0],
+            "point_b": [0, 0, 0],
+            "min_node": 1,
+            "ref_flags": 1
+          }
+        ],
+        "secondary_env_colliders": [],
+        "flags": 1
+      }
+    ]
+  }
+}

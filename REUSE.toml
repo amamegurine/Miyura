@@ -1,0 +1,25 @@
+version = 1
+
+[[annotations]]
+path = ["rig/presets/**", "schemas/**", "examples/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 amamegurine"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["tests/data/**", "rig/TEST_VECTORS.md"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 amamegurine"
+SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = ["README.md", "README.zh-CN.md", "README.ja.md", "COPYRIGHT.md"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 amamegurine"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = [".gitignore", ".gitattributes", "REUSE.toml"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 amamegurine"
+SPDX-License-Identifier = "MIT"

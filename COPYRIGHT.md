@@ -1,0 +1,30 @@
+# Copyright and licensing / 版权与许可
+
+Copyright (c) 2026 amamegurine
+
+## Licenses by directory / 目录许可
+
+| Files / 文件 | License / 许可证 |
+|---|---|
+| `src/`, `rig/src/`, `rig/bench/`, `rig/tools/`, `tests/`, `tools/`, `CMakeLists.txt` | MPL-2.0 |
+| `include/miyura/`, `rig/include/miyura_rig/`, `schemas/`, `examples/`, `rig/presets/` | MIT |
+| `rig/src/casefold_cs_table.inc` | MPL-2.0 AND Unicode-3.0 |
+| `README.md`, `README.zh-CN.md`, `README.ja.md`, `COPYRIGHT.md` | CC-BY-4.0 |
+
+Source files carry SPDX headers (`SPDX-FileCopyrightText`, `SPDX-License-Identifier`). Files that cannot hold comments, such as presets, examples and test data, are declared in `REUSE.toml`. The license texts are in `LICENSES/`.
+
+MPL-2.0 applies per file. If you distribute a modified version of an MPL-2.0 file, that file must remain under MPL-2.0. Linking the compiled libraries into a larger work does not put the rest of that work under MPL-2.0. When distributing binaries, MPL-2.0 section 3.2 requires telling recipients how to obtain the corresponding source. The MPL-2.0 files are not marked "Incompatible With Secondary Licenses", so they stay compatible with the GPL.
+
+The headers, schema, examples and presets are MIT so that other tools can read and write `.miyura` files and use the C ABI without restriction.
+
+`rig/src/casefold_cs_table.inc` is generated from the Unicode 15.1.0 `CaseFolding.txt` and is also covered by the Unicode License.
+
+---
+
+源文件头部带有 SPDX 标识（`SPDX-FileCopyrightText` 与 `SPDX-License-Identifier`）。无法写注释的文件，如预设、示例和测试数据，由 `REUSE.toml` 统一声明。许可证原文在 `LICENSES/`。
+
+MPL-2.0 按文件生效：分发修改过的 MPL-2.0 文件时，该文件仍须以 MPL-2.0 发布；把编译好的库链接进更大的作品，不会让作品的其余部分受 MPL-2.0 约束。分发二进制时，按 MPL-2.0 第 3.2 条须告知接收方如何取得对应源码。这些 MPL-2.0 文件没有标注 “Incompatible With Secondary Licenses”，因此与 GPL 兼容。
+
+头文件、schema、示例和预设采用 MIT，方便其他工具不受限制地读写 `.miyura` 文件、调用 C ABI。
+
+`rig/src/casefold_cs_table.inc` 由 Unicode 15.1.0 的 `CaseFolding.txt` 生成，同时适用 Unicode 许可。
