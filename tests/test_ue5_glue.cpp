@@ -1,1279 +1,1235 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <vector>
 
 #include "r4_alloc.h"
-#include "context.h"
-#include "rig_synth.h"
-#include "session.h"
+#include "tfw.h"
 #include "MiyuraRigGlue.h"
 #include "miyura_rig/miyura_rig.h"
 
-using rs::new_err;
+#ifndef MIYURA_RIG_PRESET_DIR
+#define MIYURA_RIG_PRESET_DIR "rig/presets"
+#endif
 
 namespace {
 
-// 步进并在失败时打印定位信息
-bool step_ok(MiyuraHost::RigRuntime& rt, const MiyuraHost::FrameParams& p) {
-    MiyuraHost::RigFailure f = rt.Step(p);
-    if (!f.Ok()) std::printf("  step failed: %s\n", f.Describe().c_str());
-    return f.Ok();
+std::string read_text(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 }
 
-// ------------------------------------------------------------------ 宿主空间转换（测试侧造数据用，与 rig 的转换互为逆）
-void perm_sign(const MiyuraRigHostConvention& hc, int perm[3], int sign[3]) {
-    for (int j = 0; j < 3; ++j)
-        for (int k = 0; k < 3; ++k)
-            if (hc.axis_map[3 * j + k] != 0.0) {
-                perm[j] = k;
-                sign[j] = hc.axis_map[3 * j + k] > 0.0 ? 1 : -1;
-            }
-}
-
-// 核心空间行主序 4x4 -> 宿主矩阵（按约定的存储顺序），追加到 dst
-template <typename T>
-void write_host_matrix(const MiyuraRigHostConvention& hc, const double core_rm[16], bool apply_origin, std::vector<T>& dst) {
-    int perm[3]{}, sign[3]{};
-    perm_sign(hc, perm, sign);
-    double Th[4][4]{};
-    for (int j = 0; j < 3; ++j)
-        for (int l = 0; l < 3; ++l) {
-            double v = core_rm[4 * j + l];
-            Th[perm[j]][perm[l]] = (sign[j] * sign[l] > 0) ? v : -v;
+// ------------------------------------------------------------------ Unreal-convention skeleton
+struct UeRig {
+    MiyuraHost::SkeletonData sk;
+    int add(const std::string& name, int parent, const double h[3], const double t[3]) {
+        const int i = static_cast<int>(sk.names.size());
+        sk.names.push_back(name);
+        sk.parents.push_back(parent);
+        // local X along the bone (Unreal style), Y perpendicular, Z = X x Y; FMatrix layout: columns X, Y, Z, translation
+        double x[3] = {t[0] - h[0], t[1] - h[1], t[2] - h[2]};
+        const double len = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+        for (double& v : x) v /= len;
+        const double ref[3] = {std::fabs(x[1]) < 0.9 ? 0.0 : 1.0, std::fabs(x[1]) < 0.9 ? 1.0 : 0.0, 0.0};
+        double y[3] = {ref[1] * x[2] - ref[2] * x[1], ref[2] * x[0] - ref[0] * x[2], ref[0] * x[1] - ref[1] * x[0]};
+        const double ly = std::sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
+        for (double& v : y) v /= ly;
+        const double z[3] = {x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]};
+        double m[16] = {x[0], x[1], x[2], 0.0, y[0], y[1], y[2], 0.0, z[0], z[1], z[2], 0.0, h[0], h[1], h[2], 1.0};
+        sk.restMatrices.insert(sk.restMatrices.end(), m, m + 16);
+        sk.heads.insert(sk.heads.end(), h, h + 3);
+        sk.tails.insert(sk.tails.end(), t, t + 3);
+        return i;
+    }
+    std::vector<int> chain(const std::string& prefix, int parent, const double root[3], const double dir[3], double len, int count) {
+        std::vector<int> out;
+        double h[3] = {root[0], root[1], root[2]};
+        for (int i = 0; i < count; ++i) {
+            const double t[3] = {h[0] + dir[0] * len, h[1] + dir[1] * len, h[2] + dir[2] * len};
+            char nm[96];
+            std::snprintf(nm, sizeof nm, "%s_%02d", prefix.c_str(), i);
+            parent = add(nm, parent, h, t);
+            out.push_back(parent);
+            h[0] = t[0];
+            h[1] = t[1];
+            h[2] = t[2];
         }
-    for (int j = 0; j < 3; ++j) {
-        double v = sign[j] > 0 ? core_rm[4 * j + 3] : -core_rm[4 * j + 3];
-        Th[perm[j]][3] = (apply_origin ? hc.reference_origin[perm[j]] : 0.0) + v / hc.unit_scale;
+        return out;
     }
-    Th[3][3] = 1.0;
-    T m[16]{};
-    for (int r = 0; r < 4; ++r)
-        for (int c = 0; c < 4; ++c) {
-            size_t idx = (hc.matrix_order == MIYURA_RIG_MATRIX_ROW_MAJOR) ? (4 * r + c) : (4 * c + r);
-            m[idx] = static_cast<T>(Th[r][c]);
+    void finish() {
+        std::vector<double> tails = sk.tails;
+        std::vector<uint32_t> flags;
+        MiyuraHost::FillTails(sk.parents, sk.heads, tails, flags);
+        sk.flags = flags;  // end flags only; tails stay as authored
+    }
+};
+
+struct Character {
+    UeRig rig;
+    int hips = -1, head = -1;
+    int skirtBones = 0;
+};
+
+// Z-up, centimetres. Hips at 95 cm, head to 176 cm; two short twintails (R = +Y) above the arms, a ring skirt of 12 columns x 5 rows.
+Character make_character(bool skirt = true, bool hairThroughArm = false) {
+    Character c;
+    UeRig& r = c.rig;
+    const double up[3] = {0, 0, 1}, down[3] = {0, 0, -1};
+    auto p = [](double x, double y, double z) { return std::vector<double>{x, y, z}; };
+    c.hips = r.add("hips", -1, p(0, 0, 95).data(), p(0, 0, 105).data());
+    const int spine = r.add("spine", c.hips, p(0, 0, 105).data(), p(0, 0, 120).data());
+    const int chest = r.add("chest", spine, p(0, 0, 120).data(), p(0, 0, 135).data());
+    const int upper = r.add("upper_chest", chest, p(0, 0, 135).data(), p(0, 0, 150).data());
+    const int neck = r.add("neck", upper, p(0, 0, 150).data(), p(0, 0, 158).data());
+    c.head = r.add("head", neck, p(0, 0, 158).data(), p(0, 0, 176).data());
+    (void)up;
+    // legs (down) and arms (out along Y; +Y is the character's right side), so the topology looks like a humanoid
+    for (int side = -1; side <= 1; side += 2) {
+        const char* tag = side > 0 ? "R" : "L";
+        const double y = 9.0 * side;
+        const int ul = r.add(std::string("upper_leg_") + tag, c.hips, p(0, y, 92).data(), p(0, y, 50).data());
+        const int ll = r.add(std::string("lower_leg_") + tag, ul, p(0, y, 50).data(), p(0, y, 10).data());
+        const int ft = r.add(std::string("foot_") + tag, ll, p(0, y, 10).data(), p(12, y, 3).data());
+        r.add(std::string("toes_") + tag, ft, p(12, y, 3).data(), p(18, y, 2).data());
+        const int sh = r.add(std::string("shoulder_") + tag, upper, p(0, 5.0 * side, 144).data(), p(0, 15.0 * side, 144).data());
+        const int ua = r.add(std::string("upper_arm_") + tag, sh, p(0, 15.0 * side, 144).data(), p(0, 40.0 * side, 144).data());
+        const int la = r.add(std::string("lower_arm_") + tag, ua, p(0, 40.0 * side, 144).data(), p(0, 65.0 * side, 144).data());
+        const int hd = r.add(std::string("hand_") + tag, la, p(0, 65.0 * side, 144).data(), p(0, 73.0 * side, 144).data());
+        for (int f = 0; f < 3; ++f) {
+            const double x = 2.0 * (f - 1);
+            const int a = r.add(std::string("finger") + std::to_string(f) + "_a_" + tag, hd, p(x, 73.0 * side, 144).data(), p(x, 76.0 * side, 144).data());
+            r.add(std::string("finger") + std::to_string(f) + "_b_" + tag, a, p(x, 76.0 * side, 144).data(), p(x, 79.0 * side, 144).data());
         }
-    dst.insert(dst.end(), m, m + 16);
-}
-
-template <typename T>
-void write_host_point(const MiyuraRigHostConvention& hc, const double core_p[3], std::vector<T>& dst) {
-    int perm[3]{}, sign[3]{};
-    perm_sign(hc, perm, sign);
-    double hp[3]{};
-    for (int j = 0; j < 3; ++j) {
-        double v = sign[j] > 0 ? core_p[j] : -core_p[j];
-        hp[perm[j]] = hc.reference_origin[perm[j]] + v / hc.unit_scale;
     }
-    for (int k = 0; k < 3; ++k) dst.push_back(static_cast<T>(hp[k]));
-}
-
-// 以 head->tail 为 +X 的核心空间刚体矩阵（行主序）
-void core_frame_plus_x(const double head[3], const double tail[3], double out[16]) {
-    double x[3] = {tail[0] - head[0], tail[1] - head[1], tail[2] - head[2]};
-    double l = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
-    for (int k = 0; k < 3; ++k) x[k] /= l;
-    double aux[3] = {0, 0, 1};
-    if (std::fabs(x[2]) > 0.9) { aux[0] = 1; aux[1] = 0; aux[2] = 0; }
-    double b[3] = {aux[1] * x[2] - aux[2] * x[1], aux[2] * x[0] - aux[0] * x[2], aux[0] * x[1] - aux[1] * x[0]};
-    double bl = std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
-    for (int k = 0; k < 3; ++k) b[k] /= bl;
-    double c[3] = {x[1] * b[2] - x[2] * b[1], x[2] * b[0] - x[0] * b[2], x[0] * b[1] - x[1] * b[0]};
-    std::memset(out, 0, 16 * sizeof(double));
-    for (int r = 0; r < 3; ++r) {
-        out[4 * r + 0] = x[r];
-        out[4 * r + 1] = b[r];
-        out[4 * r + 2] = c[r];
+    const double rootR[3] = {-2.0, 14.0, 170.0}, rootL[3] = {-2.0, -14.0, 170.0};
+    if (hairThroughArm) {  // long hair that starts inside the arm collider: the first steps push it out
+        const double longR[3] = {-2.0, 12.0, 168.0}, longL[3] = {-2.0, -12.0, 168.0};
+        r.chain("twintail_R", c.head, longR, down, 5.0, 9);
+        r.chain("twintail_L", c.head, longL, down, 5.0, 9);
+    } else {
+        r.chain("twintail_R", c.head, rootR, down, 2.5, 7);
     }
-    out[3] = head[0];
-    out[7] = head[1];
-    out[11] = head[2];
-    out[15] = 1.0;
-}
-
-MiyuraRigHostConvention ue_conv() {
-    MiyuraRigHostConvention c{};
-    c.struct_size = sizeof c;
-    CHECK(miyura_rig_get_host_preset(MIYURA_RIG_HOST_PRESET_UE5, &c) == MIYURA_RIG_OK);
+    if (!hairThroughArm) r.chain("twintail_L", c.head, rootL, down, 2.5, 7);
+    if (skirt)
+        for (int col = 0; col < 12; ++col) {
+            const double a = 6.283185307179586 * col / 12.0;
+            const double root[3] = {17.0 * std::cos(a), 17.0 * std::sin(a), 92.0};
+            r.chain("skirt_" + std::to_string(col), c.hips, root, down, 9.0, 5);
+            c.skirtBones += 5;
+        }
+    r.finish();
     return c;
 }
 
-MiyuraRigFrameInfo make_fi(int64_t f, uint32_t flags, float wx, float wy, float wz) {
-    MiyuraRigFrameInfo fi{};
-    fi.struct_size = sizeof fi;
-    fi.flags = flags;
-    fi.frame_index = f;
-    fi.dt_seconds = 1.0f / 60.0f;
-    fi.time_scale = 1.0f;
-    fi.global_wind[0] = wx;
-    fi.global_wind[1] = wy;
-    fi.global_wind[2] = wz;
-    fi.blend_weight = 1.0f;
-    return fi;
-}
-
-// ------------------------------------------------------------------ 合成 UE5 骨架（核心空间设计，再按 UE5 预置转成宿主数据）
-struct UeScene {
-    rs::Synth syn;
-    MiyuraHost::SkeletonData sk;
-    MiyuraRigHostConvention ue = ue_conv();
-    std::vector<std::vector<double>> frames;  // 每帧 [n x 16] UE 宿主矩阵（分量空间，不含参考原点）
-    std::vector<std::vector<double>> arms;    // 每帧 [16] 组件到世界
-
-    UeScene(uint32_t nframes, double origin_scale = 0.0) {
-        ue.reference_origin[0] = 1234.0 * origin_scale;
-        ue.reference_origin[1] = -4321.0 * origin_scale;
-        ue.reference_origin[2] = 98.0 * origin_scale;
-        const double kPi = 3.14159265358979323846;
-        int ref = syn.add("ref", -1, 0, 0, 0, 1, 0, 0);
-        int hips = syn.add("hips", ref, 0, 1, 0, 0, 1.1, 0);
-        int spine = syn.add("spine", hips, 0, 1.1, 0, 0, 1.4, 0);
-        syn.add("head", spine, 0, 1.4, 0, 0, 1.65, 0);
-        for (int i = 0; i < 3; ++i) {
-            double a = 2.0 * kPi * i / 3.0;
-            double d[3] = {0.25 * std::cos(a), -1.0, 0.25 * std::sin(a)};
-            double h[3] = {0.15 * std::cos(a), 1.0, 0.15 * std::sin(a)};
-            double dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-            int p = hips;
-            for (int k = 0; k < 4; ++k) {
-                std::string nm = "skirt_" + std::to_string(i) + "_" + (k < 3 ? std::to_string(k + 1) : std::string("tip"));
-                p = syn.add_dir(nm.c_str(), p, h, d, k < 3 ? 0.1 : 0.05);
-                for (int c = 0; c < 3; ++c) h[c] += d[c] / dl * 0.1;
-            }
-        }
-        syn.build();
-        const uint32_t n = static_cast<uint32_t>(syn.bones.size());
-        for (const rs::SynBone& b : syn.bones) {
-            sk.names.push_back(b.name);
-            sk.parents.push_back(b.parent);
-        }
-        std::vector<double> core_heads;
-        for (uint32_t b = 0; b < n; ++b) {
-            write_host_matrix(ue, &syn.mats[b * 16], true, sk.restMatrices);
-            write_host_point(ue, syn.bones[b].head, sk.heads);
-        }
-        MiyuraHost::FillTails(sk.parents, sk.heads, sk.tails, sk.flags);
-        for (uint32_t f = 0; f < nframes; ++f) {
-            std::vector<double> fm;
-            double tx = 0.05 * std::sin(0.2 * f), tz = 0.03 * std::cos(0.15 * f);
-            for (uint32_t b = 0; b < n; ++b) {
-                double m[16];
-                std::memcpy(m, &syn.mats[b * 16], sizeof m);
-                m[3] += tx;
-                m[11] += tz;
-                write_host_matrix(ue, m, false, fm);
-            }
-            frames.push_back(fm);
-            double arm[16]{};
-            arm[0] = arm[5] = arm[10] = arm[15] = 1.0;
-            arm[3] = 0.1 * f;
-            std::vector<double> am;
-            write_host_matrix(ue, arm, true, am);
-            arms.push_back(am);
-        }
-    }
-
-    MiyuraHost::BuildInput input() const {
-        MiyuraHost::BuildInput in;
-        in.skeleton = &sk;
-        in.rulesJson = rs::read_file(std::string(MIYURA_RIG_PRESET_DIR) + "/naming_rules.json");
-        in.presetsJson = rs::test_presets_json();
-        for (int k = 0; k < 3; ++k) in.referenceOrigin[k] = ue.reference_origin[k];
-        MiyuraHost::ColliderDef c;
-        c.boneA = "head";
-        c.radius = 10.0;  // cm
-        in.colliders.push_back(c);
-        return in;
-    }
-};
-
-void feed(MiyuraHost::RigRuntime& rt, const UeScene& sc, uint32_t f) {
-    std::memcpy(rt.InMatrices(), sc.frames[f].data(), sc.frames[f].size() * sizeof(double));
-    std::memcpy(rt.ArmWorld(), sc.arms[f].data(), 16 * sizeof(double));
-}
-
-MiyuraHost::FrameParams fp(int64_t f) {
-    MiyuraHost::FrameParams p;
-    p.frameIndex = f;
-    p.dtSeconds = 1.0f / 60.0f;
-    p.wind[0] = 0.2f;
-    p.wind[2] = -0.1f;
-    p.turbulence = true;
-    return p;
-}
-
-}  // namespace
-
-// ------------------------------------------------------------------ 1. 纯胶水
-TEST(ue5_preset_convention) {
-    MiyuraRigHostConvention c = ue_conv();
-    const double* S = c.axis_map;
-    double det = S[0] * (S[4] * S[8] - S[5] * S[7]) - S[1] * (S[3] * S[8] - S[5] * S[6]) + S[2] * (S[3] * S[7] - S[4] * S[6]);
-    CHECK(det == -1.0);  // 左手
-    CHECK(c.unit_scale == 0.01);
-    CHECK(c.element_type == MIYURA_RIG_ELEMENT_FLOAT64);
-    CHECK(c.quat_order == MIYURA_RIG_QUAT_XYZW);
-    CHECK(c.matrix_order == MIYURA_RIG_MATRIX_COLUMN_MAJOR);
-    CHECK(c.bone_axis == MIYURA_RIG_AXIS_PLUS_X);
-    CHECK(c.output_rotation_ref == MIYURA_RIG_OUTPUT_REL_PARENT_POSE);
-}
-
-TEST(buffer_plan_and_slot_plan) {
-    MiyuraRigSessionInfo si{};
-    si.struct_size = sizeof si;
-    si.skeleton_bone_count = 7;
-    si.output_bone_count = 3;
-    MiyuraHost::BufferPlan bp = MiyuraHost::BufferPlan::From(si);
-    CHECK(bp.inMatrixDoubles == 7u * 16u && bp.outQuatFloats == 12u && bp.outPosFloats == 9u && bp.armWorldDoubles == 16u);
-
-    // 骨架：0 根；1<-0；2<-1（槽位）；3<-2（槽位）；4<-3（随动）；5<-1（无关）；6<-4（随动的随动）
-    std::vector<int32_t> parents = {-1, 0, 1, 2, 3, 1, 4};
-    std::vector<uint32_t> outs = {3, 2};  // 槽位 0 = 骨 3，槽位 1 = 骨 2（顺序故意与骨下标相反）
-    MiyuraHost::SlotPlan sp = MiyuraHost::BuildSlotPlan(outs, parents);
-    CHECK(sp.ok);
-    CHECK(sp.ops.size() == 4u);  // 骨 2、3（槽位）+ 4、6（随动）；骨 5 的父 1 不在表内且自身非槽位
-    if (sp.ops.size() == 4u) {
-        CHECK(sp.ops[0].bone == 2u && sp.ops[0].slot == 1 && sp.ops[0].parentOp == -1 && sp.ops[0].parentBone == 1);
-        CHECK(sp.ops[1].bone == 3u && sp.ops[1].slot == 0 && sp.ops[1].parentOp == 0);
-        CHECK(sp.ops[2].bone == 4u && sp.ops[2].slot == -1 && sp.ops[2].parentOp == 1);
-        CHECK(sp.ops[3].bone == 6u && sp.ops[3].slot == -1 && sp.ops[3].parentOp == 2);
-    }
-    // 父下标不小于子下标：拒绝
-    std::vector<int32_t> bad = {1, -1};
-    CHECK(!MiyuraHost::BuildSlotPlan({0}, bad).ok);
-    // 重复槽位骨：拒绝
-    CHECK(!MiyuraHost::BuildSlotPlan({2, 2}, parents).ok);
-}
-
-TEST(fill_tails_uses_first_child) {
-    std::vector<int32_t> parents = {-1, 0, 1, 1};
-    std::vector<double> heads = {0, 0, 0, 10, 0, 0, 20, 0, 0, 10, 5, 0};
-    std::vector<double> tails;
-    std::vector<uint32_t> flags;
-    MiyuraHost::FillTails(parents, heads, tails, flags);
-    CHECK(tails[0] == 10.0 && tails[3] == 20.0);              // 骨 0 -> 骨 1；骨 1 -> 首个子（骨 2）
-    CHECK(tails[6] == 20.0 && tails[9] == 10.0);              // 叶骨尾 = 头
-    CHECK(flags[0] == 0u && flags[1] == 0u && (flags[2] & MIYURA_RIG_BONE_IS_END) && (flags[3] & MIYURA_RIG_BONE_IS_END));
-}
-
-TEST(param_metadata_layout) {
-    std::vector<MiyuraHost::ParamMeta> meta = MiyuraHost::LoadParamMeta();
-    CHECK(meta.size() == miyura_rig_param_count());
-    CHECK(!meta.empty());
-    size_t seen = 0;
-    bool has_basic = false, has_adv = false;
-    for (uint32_t tier : {MIYURA_RIG_PARAM_TIER_BASIC, MIYURA_RIG_PARAM_TIER_ADVANCED}) {
-        auto groups = MiyuraHost::BuildParamLayout(meta, tier);
-        (tier == MIYURA_RIG_PARAM_TIER_BASIC ? has_basic : has_adv) = !groups.empty();
-        uint32_t last_group = 0;
-        bool first = true;
-        for (const auto& g : groups) {
-            CHECK(!g.name.empty() && !g.items.empty());
-            CHECK(first || g.uiGroup > last_group);
-            first = false;
-            last_group = g.uiGroup;
-            uint32_t last_order = 0;
-            for (size_t k = 0; k < g.items.size(); ++k) {
-                const auto& m = meta[g.items[k]];
-                CHECK(m.info.tier == tier && m.info.ui_group == g.uiGroup);
-                CHECK(k == 0 || m.info.ui_order >= last_order);
-                last_order = m.info.ui_order;
-                ++seen;
-            }
-        }
-    }
-    CHECK(has_basic && has_adv);
-    CHECK(seen == meta.size());  // 每个参数恰好出现一次
-    // 元数据表驱动的 JSON 目标：不手写清单
-    bool st = false, hmin1 = false, seed = false, pend_invalid = true;
-    for (const auto& m : meta) {
-        MiyuraHost::JsonTarget t = MiyuraHost::ResolveJsonTarget(m);
-        if (m.name == "stiffness") st = t.valid && t.section == "chain" && t.key == "stiffness" && t.arrayIndex < 0;
-        if (m.name == "hinge_min[1]") hmin1 = t.valid && t.section == "nodes" && t.key == "hinge_min" && t.arrayIndex == 1;
-        if (m.name == "wind.seed") seed = t.valid && t.section == "wind" && t.key == "seed";
-        if (m.Pending() && t.valid) pend_invalid = false;
-    }
-    CHECK(st && hmin1 && seed && pend_invalid);
-    // 扩展参数：一律进 advanced 层；带扩展键前缀的名字解析为 extensions.<xN>.<key>
-    for (const auto& m : meta) {
-        if (!m.Extension()) continue;
-        CHECK(m.Advanced() && m.UiTier() == MIYURA_RIG_PARAM_TIER_ADVANCED);
-        MiyuraHost::JsonTarget t = MiyuraHost::ResolveJsonTarget(m);
-        if (!m.Pending() && m.name.find('.') != std::string::npos)
-            CHECK(t.valid && t.section == "extensions" && !t.sub.empty() && t.key == m.name.substr(m.name.find('.') + 1));
-    }
-}
-
-// ------------------------------------------------------------------ 2. UE5 约定 vs Blender 约定：同一物理场景核心输出逐位一致
-TEST(ue5_vs_blender_same_physics_bitwise) {
-    MiyuraRigHostConvention bl{}, ue = ue_conv();
-    bl.struct_size = sizeof bl;
-    CHECK(miyura_rig_get_host_preset(MIYURA_RIG_HOST_PRESET_BLENDER, &bl) == MIYURA_RIG_OK);
-    ue.reference_origin[0] = 1234567.0;
-    ue.reference_origin[1] = -7654321.0;
-    ue.reference_origin[2] = 98765.0;
-
-    struct BoneDef { const char* name; int parent; uint32_t flags; double h[3], t[3]; };
-    const BoneDef defs[4] = {
-        {"ref", -1, MIYURA_RIG_BONE_HAS_ANIMATION, {0, 0, 0}, {1, 0, 0}},
-        {"hips", 0, MIYURA_RIG_BONE_HAS_ANIMATION, {0, 1, 0}, {0, 1.25, 0}},
-        {"skirt_1", 1, 0, {0.25, 1, 0}, {0.25, 0.75, 0}},
-        {"skirt_2", 2, 0, {0.25, 0.75, 0}, {0.25, 0.5, 0}},
-    };
-    double core_ue[4][16], core_bl[4][16];
-    for (int b = 0; b < 4; ++b) {
-        if (b < 2) {
-            std::memset(core_ue[b], 0, sizeof core_ue[b]);
-            core_ue[b][0] = core_ue[b][5] = core_ue[b][10] = core_ue[b][15] = 1.0;
-            core_ue[b][3] = defs[b].h[0];
-            core_ue[b][7] = defs[b].h[1];
-            core_ue[b][11] = defs[b].h[2];
-            std::memcpy(core_bl[b], core_ue[b], sizeof core_bl[b]);
-        } else {
-            core_frame_plus_x(defs[b].h, defs[b].t, core_ue[b]);
-            // Blender 骨段沿宿主 +Y（= 核心 -Z）：令核心 -Z 沿 (0,-1,0)
-            std::memset(core_bl[b], 0, sizeof core_bl[b]);
-            core_bl[b][0] = 1.0;
-            core_bl[b][6] = -1.0;
-            core_bl[b][9] = 1.0;
-            core_bl[b][3] = defs[b].h[0];
-            core_bl[b][7] = defs[b].h[1];
-            core_bl[b][11] = defs[b].h[2];
-            core_bl[b][15] = 1.0;
-        }
-    }
-
-    // UE5：经胶水
-    MiyuraHost::SkeletonData sk;
-    for (int b = 0; b < 4; ++b) {
-        sk.names.push_back(defs[b].name);
-        sk.parents.push_back(defs[b].parent);
-        write_host_matrix(ue, core_ue[b], true, sk.restMatrices);
-        write_host_point(ue, defs[b].h, sk.heads);
-        write_host_point(ue, defs[b].t, sk.tails);
-    }
-    sk.flags.assign(4, 0u);
+MiyuraHost::BuildInput make_input(const MiyuraHost::SkeletonData& sk) {
     MiyuraHost::BuildInput in;
     in.skeleton = &sk;
-    in.rulesJson = rs::read_file(std::string(MIYURA_RIG_PRESET_DIR) + "/naming_rules.json");
-    in.presetsJson = rs::test_presets_json();
-    for (int k = 0; k < 3; ++k) in.referenceOrigin[k] = ue.reference_origin[k];
-    MiyuraHost::ColliderDef cd;
-    cd.boneA = "hips";
-    cd.radius = 5.0;
-    in.colliders.push_back(cd);
-    MiyuraHost::RigRuntime rt;
-    MiyuraHost::BuildReport rep;
-    MiyuraHost::RigFailure f = rt.Build(in, &rep);
-    if (!f.Ok()) std::printf("  ue build: %s\n", f.Describe().c_str());
-    CHECK(f.Ok());
-    CHECK(rep.builtChains == 1u && rep.outputBones == 2u && rep.colliders == 1u);
+    in.rulesJson = read_text(std::string(MIYURA_RIG_PRESET_DIR) + "/naming_rules.json");
+    in.presetsJson = read_text(std::string(MIYURA_RIG_PRESET_DIR) + "/default_presets.json");
+    return in;
+}
 
-    // Blender：直接走 rig
-    MiyuraRigSession* s_bl = nullptr;
-    {
-        rs::Ctx cx;
-        MiyuraRigError e = new_err();
-        CHECK(miyura_rig_set_host_convention(cx.c, &bl, &e) == MIYURA_RIG_OK);
-        cx.load_rules_file();
-        cx.load_presets(rs::test_presets_json());
-        MiyuraRigBoneEntry entries[4]{};
-        std::vector<float> mf, hf, tf;
-        for (int b = 0; b < 4; ++b) {
-            entries[b].name = defs[b].name;
-            entries[b].name_len = std::strlen(defs[b].name);
-            entries[b].parent = defs[b].parent;
-            entries[b].flags = defs[b].flags;
-            write_host_matrix(bl, core_bl[b], true, mf);
-            write_host_point(bl, defs[b].h, hf);
-            write_host_point(bl, defs[b].t, tf);
+// Step helper: drives the runtime with the rest pose (optionally moving the whole character along X) and returns the output rows.
+std::vector<float> run(MiyuraHost::RigRuntime& rt, const MiyuraHost::SkeletonData& sk, int frames, double xPerFrame = 0.0,
+                       const float wind[3] = nullptr) {
+    std::vector<float> all;
+    for (int f = 0; f < frames; ++f) {
+        double* in = rt.InMatrices();
+        for (size_t i = 0; i < rt.SampleMap().size(); ++i) {
+            std::memcpy(in + i * 16, &sk.restMatrices[static_cast<size_t>(rt.SampleMap()[i]) * 16], sizeof(double) * 16);
+            in[i * 16 + 12] += xPerFrame * f;
         }
-        MiyuraRigSkeletonDesc sd{};
-        sd.struct_size = sizeof sd;
-        sd.bone_count = 4;
-        sd.bones = entries;
-        sd.rest_matrices = mf.data();
-        sd.head_positions = hf.data();
-        sd.tail_positions = tf.data();
-        CHECK(miyura_rig_load_skeleton(cx.c, &sd, &e) == MIYURA_RIG_OK);
-        cx.accept_suggestions();
-        cx.discover_group();
-        MiyuraRigColliderPrim cp{};
-        cp.shape = MIYURA_RIG_SHAPE_SPHERE;
-        cp.bone_a = 1;
-        cp.bone_b = MIYURA_RIG_BONE_NONE;
-        cp.group = MIYURA_RIG_GROUP_UNSPECIFIED;
-        cp.radius = 0.05;
-        CHECK(miyura_rig_set_collider_prims(cx.c, &cp, 1, &e) == MIYURA_RIG_OK);
-        MiyuraRigSelectOptions so{};
-        so.struct_size = sizeof so;
-        CHECK(miyura_rig_select_colliders(cx.c, &so, &e) == MIYURA_RIG_OK);
-        MiyuraRigBuildOptions bo{};
-        bo.struct_size = sizeof bo;
-        CHECK(miyura_rig_build_model(cx.c, &bo, &e) == MIYURA_RIG_OK);
-        MiyuraRigSessionConfig sc = MiyuraHost::DefaultSessionConfig();
-        CHECK(miyura_rig_session_create(cx.c, &sc, &s_bl, &e) == MIYURA_RIG_OK);
-    }
-    if (!rt.Valid() || !s_bl) return;
-
-    for (uint32_t fr = 0; fr < 15; ++fr) {
-        double arm_c[16]{};
-        arm_c[0] = arm_c[5] = arm_c[10] = arm_c[15] = 1.0;
-        arm_c[3] = 0.125 * fr;
-        arm_c[7] = 0.0625 * (fr % 4);
-        arm_c[11] = -0.0625 * (fr % 3);
-        std::vector<float> arm_bl, mats_bl;
-        std::vector<double> arm_ue, mats_ue;
-        write_host_matrix(bl, arm_c, true, arm_bl);
-        write_host_matrix(ue, arm_c, true, arm_ue);
-        for (int b = 0; b < 4; ++b) {
-            write_host_matrix(bl, core_bl[b], false, mats_bl);
-            write_host_matrix(ue, core_ue[b], false, mats_ue);
-        }
-        std::memcpy(rt.InMatrices(), mats_ue.data(), mats_ue.size() * sizeof(double));
-        std::memcpy(rt.ArmWorld(), arm_ue.data(), 16 * sizeof(double));
         MiyuraHost::FrameParams p;
-        p.frameIndex = fr;
-        p.dtSeconds = 1.0f / 60.0f;
-        p.wind[0] = 0.25f;
-        p.wind[1] = -0.125f;  // UE 的 Y = 核心 Z
-        p.turbulence = true;
-        CHECK(step_ok(rt, p));
-        MiyuraRigFrameInfo fi = make_fi(fr, MIYURA_RIG_FRAME_FLAG_ENABLE_WIND_TURBULENCE, 0.25f, 0.125f, 0.0f);
-        float q[8]{}, pos[6]{};
-        CHECK(miyura_rig_session_step_online(s_bl, mats_bl.data(), arm_bl.data(), &fi, q, pos, nullptr, nullptr) == MIYURA_RIG_OK);
-        MiyuraRigSession* s_ue = rt.Session();
-        CHECK(s_ue->core_out_pos.size() == s_bl->core_out_pos.size());
-        CHECK(std::memcmp(s_bl->core_out_pos.data(), s_ue->core_out_pos.data(), s_bl->core_out_pos.size() * sizeof(MiyuraVec3)) == 0);
-        CHECK(std::memcmp(s_bl->core_out_mu.data(), s_ue->core_out_mu.data(), s_bl->core_out_mu.size() * sizeof(MiyuraMat4x4)) == 0);
-        for (int k = 0; k < 8; ++k) CHECK(std::isfinite(rt.OutQuats()[k]));
-    }
-    miyura_rig_session_destroy(s_bl);
-}
-
-// ------------------------------------------------------------------ 3. 逐帧 step_online 与 bake_offline 逐位一致
-TEST(step_online_equals_bake_offline) {
-    const uint32_t F = 18;
-    UeScene sc(F, 1.0);
-    MiyuraHost::BuildInput in = sc.input();
-    MiyuraHost::RigRuntime a, b;
-    MiyuraHost::BuildReport rep;
-    MiyuraHost::RigFailure f = a.Build(in, &rep);
-    if (!f.Ok()) std::printf("  build: %s\n", f.Describe().c_str());
-    CHECK(f.Ok());
-    CHECK(b.Build(in).Ok());
-    if (!a.Valid() || !b.Valid()) return;
-    CHECK(rep.builtChains == 3u && rep.colliders == 1u);
-    CHECK(a.OutputBones().size() == 9u);  // 3 条链 x 3 根物理骨（tip 为末端骨，不在候选里）
-    const uint32_t nb = a.Info().skeleton_bone_count, no = a.Info().output_bone_count;
-    CHECK(nb == sc.sk.Count());
-
-    std::vector<float> online(static_cast<size_t>(F) * no * 4);
-    for (uint32_t i = 0; i < F; ++i) {
-        feed(a, sc, i);
-        CHECK(step_ok(a, fp(i)));
-        std::memcpy(&online[static_cast<size_t>(i) * no * 4], a.OutQuats(), no * 4 * sizeof(float));
-    }
-    std::vector<double> all_m, all_a;
-    std::vector<MiyuraRigFrameInfo> fis;
-    for (uint32_t i = 0; i < F; ++i) {
-        all_m.insert(all_m.end(), sc.frames[i].begin(), sc.frames[i].end());
-        all_a.insert(all_a.end(), sc.arms[i].begin(), sc.arms[i].end());
-        MiyuraRigFrameInfo fi = make_fi(i, MIYURA_RIG_FRAME_FLAG_USE_TIME_SCALE | MIYURA_RIG_FRAME_FLAG_ENABLE_WIND_TURBULENCE, 0.2f, 0.0f, -0.1f);
-        fis.push_back(fi);
-    }
-    std::vector<float> baked(static_cast<size_t>(F) * no * 4);
-    MiyuraRigError e = new_err();
-    CHECK(miyura_rig_session_bake_offline(b.Session(), all_m.data(), all_a.data(), fis.data(), F, baked.data(), nullptr, nullptr, &e) ==
-          MIYURA_RIG_OK);
-    CHECK(std::memcmp(online.data(), baked.data(), online.size() * sizeof(float)) == 0);
-    // 物理确实在动（不是全部原样输出静止姿态）
-    bool moved = false;
-    for (size_t i = 4 * no; i < online.size() && !moved; ++i) moved = online[i] != online[i % (4 * no)];
-    CHECK(moved);
-}
-
-// ------------------------------------------------------------------ 4. 帧循环零堆分配
-TEST(frame_loop_zero_allocation) {
-    const uint32_t F = 12;
-    UeScene sc(F, 1.0);
-    for (uint32_t pol : {MIYURA_RIG_TIME_POLICY_MANUAL_ONLY, MIYURA_RIG_TIME_POLICY_FIXED_SUBSTEP_INTERP,
-                         MIYURA_RIG_TIME_POLICY_VARIABLE_DIRECT,
-                         MIYURA_RIG_TIME_POLICY_FIXED_SUBSTEP_INTERP_CONST_DELAY}) {
-        MiyuraHost::BuildInput in = sc.input();
-        in.session.time_policy = pol;
-        if (pol == MIYURA_RIG_TIME_POLICY_VARIABLE_DIRECT) {
-            in.session.fixed_step_ref_frames = 0.0f;
-            in.session.max_substeps = 1u;
-            in.session.max_variable_step_ref_frames = 4.0f;
+        p.frameIndex = f;
+        p.simTimeSeconds = f / 60.0;
+        p.reset = f == 0;
+        if (wind) {
+            for (int k = 0; k < 3; ++k) p.wind[k] = wind[k];
         }
-        MiyuraHost::RigRuntime rt;
-        MiyuraHost::RigFailure f = rt.Build(in);
-        if (!f.Ok()) std::printf("  build(policy %u): %s\n", pol, f.Describe().c_str());
-        CHECK(f.Ok());
-        if (!rt.Valid()) continue;
-        size_t allocs = 0;
-        {
-            AllocScope scope;
-            for (uint32_t i = 0; i < F; ++i) {
-                feed(rt, sc, i);
-                MiyuraHost::RigFailure sf = rt.Step(fp(i));
-                if (!sf.Ok()) ++allocs;  // 失败路径会构造字符串；成功路径下此处恒不执行
-            }
-            allocs += scope.count();
+        const MiyuraHost::Failure fail = rt.Step(p);
+        if (!fail.Ok()) {
+            std::printf("  step failed: %s\n", fail.Describe().c_str());
+            return {};
         }
-        CHECK(allocs == 0u);
-        // 重置帧同样零分配
-        {
-            AllocScope scope;
-            MiyuraHost::FrameParams p = fp(F);
-            p.reset = true;
-            feed(rt, sc, 0);
-            CHECK(step_ok(rt, p));
-            CHECK(scope.count() == 0u);
-        }
+        const size_t n = rt.OutputBones().size() * 4;
+        all.insert(all.end(), rt.OutQuats(), rt.OutQuats() + n);
     }
+    return all;
 }
 
-// ------------------------------------------------------------------ 5. 参数热更新：热更新或重建两条路径
-TEST(update_params_hot_or_rebuild) {
-    const uint32_t F = 6;
-    UeScene sc(F, 1.0);
-    MiyuraHost::BuildInput in = sc.input();
-    MiyuraHost::RigRuntime rt;
-    CHECK(rt.Build(in).Ok());
-    if (!rt.Valid()) return;
-    for (uint32_t i = 0; i < 3; ++i) {
-        feed(rt, sc, i);
-        CHECK(step_ok(rt, fp(i)));
-    }
-    MiyuraHost::RigFailure uf;
-    std::string np = rs::test_presets_json(0.9);  // 铰链限位改变：参数类改动
-    MiyuraHost::RigRuntime::UpdateResult r = rt.UpdateParams(np, &uf);
-    std::printf("  update_params path: %s\n", r == MiyuraHost::RigRuntime::UpdateResult::Hot ? "hot" : "rebuild-or-failed");
-    if (r == MiyuraHost::RigRuntime::UpdateResult::Failed) std::printf("  update: %s\n", uf.Describe().c_str());
-    CHECK(r == MiyuraHost::RigRuntime::UpdateResult::Hot || r == MiyuraHost::RigRuntime::UpdateResult::NeedsRebuild);
-    if (r == MiyuraHost::RigRuntime::UpdateResult::NeedsRebuild) {
-        in.presetsJson = np;  // 重建路径：同样的输入描述换上新预设
-        CHECK(rt.Build(in).Ok());
-    }
-    for (uint32_t i = 3; i < F; ++i) {
-        feed(rt, sc, i);
-        CHECK(step_ok(rt, fp(i)));
-    }
-    // 非法预设：失败且会话仍可用
-    MiyuraHost::RigFailure bad;
-    CHECK(rt.UpdateParams("{not json", &bad) == MiyuraHost::RigRuntime::UpdateResult::Failed);
-    CHECK(!bad.Ok());
-    feed(rt, sc, 0);
-    CHECK(step_ok(rt, fp(F)));
-    // 重建路径（节点在 NeedsRebuild 时的做法）：同一个对象上再次 Build，旧会话被替换
-    in.presetsJson = rs::test_presets_json(1.0);
-    CHECK(rt.Build(in).Ok());
-    feed(rt, sc, 0);
-    CHECK(step_ok(rt, fp(0)));
-}
-
-// ------------------------------------------------------------------ 6. 组件缩放
-namespace {
-
-// 同一物理形体、组件缩放 s 的一组数据：骨架（组件空间厘米）= 对照组 / s，每帧组件矩阵 = 对照组旋转平移 x 缩放 s
-struct ScaledScene {
-    UeScene base;
-    double s;
-    MiyuraHost::SkeletonData sk;
-    std::vector<std::vector<double>> frames, arms;
-
-    ScaledScene(uint32_t nframes, double scale) : base(nframes, 0.0), s(scale) {
-        sk = base.sk;
-        const size_t n = sk.Count();
-        for (size_t i = 0; i < n; ++i)
-            for (size_t k = 0; k < 3; ++k) {
-                sk.restMatrices[16 * i + 12 + k] /= s;
-                sk.heads[3 * i + k] /= s;
-                sk.tails[3 * i + k] /= s;
-            }
-        frames = base.frames;
-        for (std::vector<double>& fm : frames)
-            for (size_t i = 0; i < n; ++i)
-                for (size_t k = 0; k < 3; ++k) fm[16 * i + 12 + k] /= s;
-        // 旋转 Rz(30 deg) * Rx(90 deg) 加每帧平移（厘米，列主序）
-        const double kPi = 3.14159265358979323846, a = 30.0 * kPi / 180.0;
-        const double Rz[3][3] = {{std::cos(a), -std::sin(a), 0}, {std::sin(a), std::cos(a), 0}, {0, 0, 1}};
-        const double Rx[3][3] = {{1, 0, 0}, {0, 0, -1}, {0, 1, 0}};
-        double R[3][3]{};
+// parent-relative rest rotation of every bone as an xyzw quaternion (what the output rows hold when nothing moves)
+std::vector<double> rest_local_quats(const MiyuraHost::SkeletonData& sk) {
+    auto at = [&](size_t bone, int r, int k) { return sk.restMatrices[bone * 16 + static_cast<size_t>(4 * k + r)]; };
+    std::vector<double> out(sk.Count() * 4, 0.0);
+    for (size_t b = 0; b < sk.Count(); ++b) {
+        double L[3][3];
         for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c)
-                for (int k = 0; k < 3; ++k) R[r][c] += Rz[r][k] * Rx[k][c];
-        for (uint32_t f = 0; f < nframes; ++f) arms.push_back(ArmAt(R, s, f));
-    }
-
-    static std::vector<double> ArmAt(const double R[3][3], double scale, uint32_t f) {
-        std::vector<double> m(16, 0.0);
-        for (int c = 0; c < 3; ++c)
-            for (int r = 0; r < 3; ++r) m[static_cast<size_t>(4 * c + r)] = R[r][c] * scale;
-        m[12] = 50.0 + 10.0 * f;
-        m[13] = -20.0;
-        m[14] = 30.0;
-        m[15] = 1.0;
-        return m;
-    }
-
-    MiyuraHost::BuildInput input() const {
-        MiyuraHost::BuildInput in = base.input();
-        in.skeleton = &sk;
-        for (MiyuraHost::ColliderDef& c : in.colliders) c.radius /= s;  // 碰撞体半径是骨架局部（组件空间）长度
-        in.hasArmatureWorld = true;
-        std::memcpy(in.armatureWorld, arms[0].data(), 16 * sizeof(double));
-        return in;
-    }
-};
-
-struct RunOut {
-    std::vector<float> quat, pos;
-    uint32_t no = 0;
-};
-
-// 直接走 ABI 步进，同时取位置输出（胶水本身不取位置）
-bool run_frames(MiyuraHost::RigRuntime& rt, const ScaledScene& sc, uint32_t F, RunOut& out) {
-    out.no = rt.Info().output_bone_count;
-    out.quat.assign(static_cast<size_t>(F) * out.no * 4, 0.0f);
-    out.pos.assign(static_cast<size_t>(F) * out.no * 3, 0.0f);
-    for (uint32_t i = 0; i < F; ++i) {
-        MiyuraRigFrameInfo fi = make_fi(i, MIYURA_RIG_FRAME_FLAG_USE_TIME_SCALE | MIYURA_RIG_FRAME_FLAG_ENABLE_WIND_TURBULENCE, 0.2f, 0.0f, -0.1f);
-        MiyuraRigError e = new_err();
-        if (miyura_rig_session_step_online(rt.Session(), sc.frames[i].data(), sc.arms[i].data(), &fi, &out.quat[static_cast<size_t>(i) * out.no * 4],
-                                           &out.pos[static_cast<size_t>(i) * out.no * 3], nullptr, &e) != MIYURA_RIG_OK) {
-            std::printf("  step %u failed: code %u\n", i, e.code);
-            return false;
+            for (int k = 0; k < 3; ++k) {
+                double acc = 0.0;
+                if (sk.parents[b] < 0)
+                    acc = at(b, r, k);
+                else
+                    for (int j = 0; j < 3; ++j) acc += at(static_cast<size_t>(sk.parents[b]), j, r) * at(b, j, k);
+                L[r][k] = acc;
+            }
+        double q[4];
+        const double tr = L[0][0] + L[1][1] + L[2][2];
+        if (tr > 0.0) {
+            const double s = std::sqrt(tr + 1.0) * 2.0;
+            q[3] = 0.25 * s; q[0] = (L[2][1] - L[1][2]) / s; q[1] = (L[0][2] - L[2][0]) / s; q[2] = (L[1][0] - L[0][1]) / s;
+        } else if (L[0][0] > L[1][1] && L[0][0] > L[2][2]) {
+            const double s = std::sqrt(1.0 + L[0][0] - L[1][1] - L[2][2]) * 2.0;
+            q[3] = (L[2][1] - L[1][2]) / s; q[0] = 0.25 * s; q[1] = (L[0][1] + L[1][0]) / s; q[2] = (L[0][2] + L[2][0]) / s;
+        } else if (L[1][1] > L[2][2]) {
+            const double s = std::sqrt(1.0 + L[1][1] - L[0][0] - L[2][2]) * 2.0;
+            q[3] = (L[0][2] - L[2][0]) / s; q[0] = (L[0][1] + L[1][0]) / s; q[1] = 0.25 * s; q[2] = (L[1][2] + L[2][1]) / s;
+        } else {
+            const double s = std::sqrt(1.0 + L[2][2] - L[0][0] - L[1][1]) * 2.0;
+            q[3] = (L[1][0] - L[0][1]) / s; q[0] = (L[0][2] + L[2][0]) / s; q[1] = (L[1][2] + L[2][1]) / s; q[2] = 0.25 * s;
         }
-    }
-    return true;
-}
-
-}  // namespace
-
-TEST(ue5_armature_world_scale_equivalence) {
-    const uint32_t F = 20;
-    ScaledScene ref(F, 1.0);
-    MiyuraHost::RigRuntime r0;
-    MiyuraHost::BuildReport rep0;
-    MiyuraHost::RigFailure f0 = r0.Build(ref.input(), &rep0);
-    if (!f0.Ok()) std::printf("  build(s=1): %s\n", f0.Describe().c_str());
-    CHECK(f0.Ok());
-    if (!r0.Valid()) return;
-    RunOut o0;
-    CHECK(run_frames(r0, ref, F, o0));
-    bool moved = false;
-    for (size_t i = 4 * o0.no; i < o0.quat.size() && !moved; ++i) moved = o0.quat[i] != o0.quat[i % (4 * o0.no)];
-    CHECK(moved);
-
-    for (double s : {2.0, 0.01}) {
-        ScaledScene sc(F, s);
-        MiyuraHost::RigRuntime r1;
-        MiyuraHost::BuildReport rep1;
-        MiyuraHost::RigFailure f1 = r1.Build(sc.input(), &rep1);
-        if (!f1.Ok()) std::printf("  build(s=%g): %s\n", s, f1.Describe().c_str());
-        CHECK(f1.Ok());
-        if (!r1.Valid()) continue;
-        CHECK(rep1.discoveredChains == rep0.discoveredChains && rep1.builtChains == rep0.builtChains);
-        CHECK(rep1.totalNodes == rep0.totalNodes && rep1.outputBones == rep0.outputBones && rep1.colliders == rep0.colliders);
-        CHECK(r1.OutputBones() == r0.OutputBones());
-        RunOut o1;
-        CHECK(run_frames(r1, sc, F, o1));
-        CHECK(o1.quat.size() == o0.quat.size());
-        double maxq = 0.0, maxp = 0.0;
-        for (size_t i = 0; i < o0.quat.size() && i < o1.quat.size(); i += 4) {
-            double dot = 0.0;
-            for (size_t k = 0; k < 4; ++k) dot += static_cast<double>(o0.quat[i + k]) * o1.quat[i + k];
-            const double sg = dot < 0.0 ? -1.0 : 1.0;
-            for (size_t k = 0; k < 4; ++k) maxq = std::fmax(maxq, std::fabs(o0.quat[i + k] - sg * o1.quat[i + k]));
-        }
-        for (size_t i = 0; i < o0.pos.size() && i < o1.pos.size(); ++i) {
-            const double want = static_cast<double>(o0.pos[i]) / s;  // 局部位置按 1/s 一致
-            maxp = std::fmax(maxp, std::fabs(want - o1.pos[i]) / std::fmax(1.0, std::fabs(want)));
-        }
-        std::printf("  s=%g: max quat diff %.3g, max rel pos diff %.3g\n", s, maxq, maxp);
-        CHECK(maxq < 1e-4);
-        CHECK(maxp < 1e-4);
-    }
-}
-
-TEST(ue5_armature_world_scale_guards) {
-    const uint32_t F = 4;
-    const float sentinel = 777.0f;
-    // 声明 s = 2：帧级传 2.01 -> 506，输出缓冲不被写；回到 2.0 恢复
-    {
-        ScaledScene sc(F, 2.0);
-        MiyuraHost::RigRuntime rt;
-        CHECK(rt.Build(sc.input()).Ok());
-        if (!rt.Valid()) return;
-        const uint32_t no = rt.Info().output_bone_count;
-        std::vector<float> q(static_cast<size_t>(no) * 4, sentinel), p(static_cast<size_t>(no) * 3, sentinel);
-        ScaledScene bad(F, 2.01);
-        MiyuraRigFrameInfo fi = make_fi(0, MIYURA_RIG_FRAME_FLAG_USE_TIME_SCALE, 0.0f, 0.0f, 0.0f);
-        MiyuraRigError e = new_err();
-        MiyuraRigStatus st = miyura_rig_session_step_online(rt.Session(), sc.frames[0].data(), bad.arms[0].data(), &fi, q.data(), p.data(), nullptr, &e);
-        CHECK(st == MIYURA_RIG_ERR_INVALID_ARGUMENT);
-        CHECK(e.code == MIYURA_RIG_CODE_SCALE_MISMATCH);
-        bool untouched = true;
-        for (float v : q) untouched = untouched && v == sentinel;
-        for (float v : p) untouched = untouched && v == sentinel;
-        CHECK(untouched);
-        // 经胶水 Step：失败信息带出 506
-        std::memcpy(rt.InMatrices(), sc.frames[0].data(), sc.frames[0].size() * sizeof(double));
-        std::memcpy(rt.ArmWorld(), bad.arms[0].data(), 16 * sizeof(double));
-        MiyuraHost::RigFailure sf = rt.Step(fp(0));
-        CHECK(!sf.Ok() && sf.code == MIYURA_RIG_CODE_SCALE_MISMATCH && sf.status == MIYURA_RIG_ERR_INVALID_ARGUMENT);
-        // 失败不改会话：声明值的帧仍可步进
-        std::memcpy(rt.ArmWorld(), sc.arms[0].data(), 16 * sizeof(double));
-        CHECK(step_ok(rt, fp(0)));
-        // 容差内（相对 5e-4）放行
-        ScaledScene tol(F, 2.0 * 1.0005);
-        std::memcpy(rt.ArmWorld(), tol.arms[1].data(), 16 * sizeof(double));
-        CHECK(step_ok(rt, fp(1)));
-    }
-    // 不声明、帧级 s = 2 -> 506
-    {
-        ScaledScene sc(F, 2.0);
-        MiyuraHost::BuildInput in = sc.input();
-        in.hasArmatureWorld = false;
-        MiyuraHost::RigRuntime rt;
-        MiyuraHost::RigFailure bf = rt.Build(in);
-        if (!bf.Ok()) std::printf("  build(undeclared): %s\n", bf.Describe().c_str());
-        CHECK(bf.Ok());
-        if (!rt.Valid()) return;
-        std::memcpy(rt.InMatrices(), sc.frames[0].data(), sc.frames[0].size() * sizeof(double));
-        std::memcpy(rt.ArmWorld(), sc.arms[0].data(), 16 * sizeof(double));
-        MiyuraHost::RigFailure sf = rt.Step(fp(0));
-        CHECK(!sf.Ok() && sf.code == MIYURA_RIG_CODE_SCALE_MISMATCH);
-    }
-    // 非均匀缩放的 armatureWorld -> Build 返回 417，且不留下会话
-    {
-        ScaledScene sc(F, 1.0);
-        MiyuraHost::BuildInput in = sc.input();
-        for (size_t k = 0; k < 3; ++k) in.armatureWorld[4 + k] *= 1.5;  // 第二列多拉伸 1.5 倍
-        MiyuraHost::RigRuntime rt;
-        MiyuraHost::RigFailure bf = rt.Build(in);
-        CHECK(!bf.Ok() && bf.code == MIYURA_RIG_CODE_NON_UNIFORM_SCALE && bf.status == MIYURA_RIG_ERR_INVALID_ARGUMENT);
-        CHECK(!rt.Valid());
-    }
-    // 辅助函数
-    {
-        ScaledScene sc(F, 0.01);
-        CHECK(std::fabs(MiyuraHost::UniformScaleOf(sc.arms[0].data()) - 0.01) < 1e-12);
-        CHECK(MiyuraHost::ScaleChanged(2.0, 2.01) && !MiyuraHost::ScaleChanged(2.0, 2.001) && !MiyuraHost::ScaleChanged(2.0, 2.0));
-    }
-}
-
-// ------------------------------------------------------------------ rig ABI 1.5 对齐
-namespace {
-
-// 跑 F 帧，返回全部输出四元数
-std::vector<float> run_frames(MiyuraHost::RigRuntime& rt, const UeScene& sc, uint32_t F, uint32_t from = 0) {
-    std::vector<float> out;
-    for (uint32_t i = from; i < F; ++i) {
-        feed(rt, sc, i);
-        CHECK(step_ok(rt, fp(i)));
-        out.insert(out.end(), rt.OutQuats(), rt.OutQuats() + rt.Plan().outQuatFloats);
+        for (int k = 0; k < 4; ++k) out[b * 4 + static_cast<size_t>(k)] = q[k];
     }
     return out;
 }
 
-bool same_floats(const std::vector<float>& a, const std::vector<float>& b) {
-    return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0);
-}
-
-std::vector<double> host_pt(const UeScene& sc, double x, double y, double z) {
-    std::vector<double> v;
-    const double p[3] = {x, y, z};
-    write_host_point(sc.ue, p, v);
-    return v;
-}
-
-// 在核心空间线段周围撒点，转成 UE 宿主空间并挂到 bone（权重 1）
-void ring_verts(const UeScene& sc, MiyuraHost::SkinData& s, uint32_t bone, const double h[3], const double t[3], double r, int n) {
-    for (int i = 0; i < n; ++i) {
-        const double u = (i + 0.5) / n, a = 2.4 * i;
-        const double p[3] = {h[0] + u * (t[0] - h[0]) + r * std::cos(a), h[1] + u * (t[1] - h[1]), h[2] + u * (t[2] - h[2]) + r * std::sin(a)};
-        write_host_point(sc.ue, p, s.positions);
-        if (s.weightOffsets.empty()) s.weightOffsets.push_back(0);
-        s.weightBones.push_back(bone);
-        s.weights.push_back(1.0f);
-        s.weightOffsets.push_back(static_cast<uint32_t>(s.weightBones.size()));
+// forward kinematics of the whole skeleton from parent-relative rotations (xyzw per bone): world head positions in host space
+// (solved: three values per bone, in the parent's frame, NaN = the rest offset)
+std::vector<double> fk_heads(const MiyuraHost::SkeletonData& sk, const std::vector<double>& localQ, const std::vector<double>& solved = {}) {
+    auto mul = [](const double* a, const double* b, double* o) {
+        o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+        o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+        o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+        o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+    };
+    auto rot = [](const double* q, const double* v, double* o) {
+        const double tx = 2 * (q[1] * v[2] - q[2] * v[1]), ty = 2 * (q[2] * v[0] - q[0] * v[2]), tz = 2 * (q[0] * v[1] - q[1] * v[0]);
+        o[0] = v[0] + q[3] * tx + (q[1] * tz - q[2] * ty);
+        o[1] = v[1] + q[3] * ty + (q[2] * tx - q[0] * tz);
+        o[2] = v[2] + q[3] * tz + (q[0] * ty - q[1] * tx);
+    };
+    const size_t n = sk.Count();
+    std::vector<double> world(n * 4), pos(n * 3);
+    for (size_t b = 0; b < n; ++b) {
+        const int32_t p = sk.parents[b];
+        if (p < 0) {
+            std::memcpy(&world[b * 4], &localQ[b * 4], 4 * sizeof(double));
+            std::memcpy(&pos[b * 3], &sk.heads[b * 3], 3 * sizeof(double));
+            continue;
+        }
+        mul(&world[static_cast<size_t>(p) * 4], &localQ[b * 4], &world[b * 4]);
+        // offset of the child head in the parent's rest frame: Rrest_p^T (h_b - h_p)
+        double d[3], off[3];
+        for (int k = 0; k < 3; ++k) d[k] = sk.heads[b * 3 + static_cast<size_t>(k)] - sk.heads[static_cast<size_t>(p) * 3 + static_cast<size_t>(k)];
+        for (int k = 0; k < 3; ++k) off[k] = sk.restMatrices[static_cast<size_t>(p) * 16 + static_cast<size_t>(4 * k)] * d[0] + sk.restMatrices[static_cast<size_t>(p) * 16 + static_cast<size_t>(4 * k + 1)] * d[1] + sk.restMatrices[static_cast<size_t>(p) * 16 + static_cast<size_t>(4 * k + 2)] * d[2];
+        if (!solved.empty() && !std::isnan(solved[b * 3])) std::memcpy(off, &solved[b * 3], sizeof off);
+        double w[3];
+        rot(&world[static_cast<size_t>(p) * 4], off, w);
+        for (int k = 0; k < 3; ++k) pos[b * 3 + static_cast<size_t>(k)] = pos[static_cast<size_t>(p) * 3 + static_cast<size_t>(k)] + w[k];
     }
+    return pos;
 }
 
-uint32_t bone_of(const UeScene& sc, const char* nm) {
-    for (uint32_t i = 0; i < sc.sk.Count(); ++i)
-        if (sc.sk.names[i] == nm) return i;
-    return 0xFFFFFFFFu;
+// head position of one bone after the given output rows (all other bones keep their rest rotation); at_solved: sheet bones at the
+// positions of the last step, as the node writes them
+std::vector<double> head_after(const MiyuraHost::SkeletonData& sk, MiyuraHost::RigRuntime& rt, const std::vector<float>& rows, size_t frame,
+                               bool at_solved = false) {
+    std::vector<double> q = rest_local_quats(sk), solved;
+    const std::vector<int32_t> host = rt.OutputHostBones();
+    for (size_t r = 0; r < host.size(); ++r)
+        for (int k = 0; k < 4; ++k) q[static_cast<size_t>(host[r]) * 4 + static_cast<size_t>(k)] = rows[(frame * host.size() + r) * 4 + static_cast<size_t>(k)];
+    if (at_solved) {
+        solved.assign(sk.Count() * 3, std::nan(""));
+        for (size_t r = 0; r < host.size(); ++r)
+            for (size_t k = 0; k < 3 && rt.IsSheetRow(static_cast<int32_t>(r)); ++k)
+                solved[static_cast<size_t>(host[r]) * 3 + k] = rt.OutPositions()[r * 3 + k];
+    }
+    return fk_heads(sk, q, solved);
+}
+
+int bone_index(const MiyuraHost::SkeletonData& sk, const char* name) {
+    for (size_t i = 0; i < sk.Count(); ++i)
+        if (sk.names[i] == name) return static_cast<int>(i);
+    return -1;
+}
+
+bool bit_equal(const std::vector<float>& a, const std::vector<float>& b) {
+    return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
 }
 
 }  // namespace
 
-// 帧信息尾部：逐帧 Step 与一次 BakeOffline 逐位一致；暂停 / 跳过 / mc 覆盖都改变输出
-TEST(p6_frame_tail_step_equals_bake) {
-    const uint32_t F = 14;
-    UeScene sc(F, 1.0);
-    MiyuraHost::BuildInput in = sc.input();
-    auto params = [&](uint32_t i) {
-        MiyuraHost::FrameParams p = fp(i);
-        if (i == 4) p.pause = true;
-        if (i == 6) p.skip = true;
-        if (i >= 8) p.moveCancelOverride = 0.6f;
-        return p;
-    };
-    MiyuraHost::RigRuntime a, b, c;
-    CHECK(a.Build(in).Ok() && b.Build(in).Ok() && c.Build(in).Ok());
-    if (!a.Valid() || !b.Valid() || !c.Valid()) return;
-    std::vector<float> online, plain;
-    std::vector<double> allM, allA;
-    std::vector<MiyuraHost::FrameParams> fps;
-    for (uint32_t i = 0; i < F; ++i) {
-        feed(a, sc, i);
-        CHECK(step_ok(a, params(i)));
-        online.insert(online.end(), a.OutQuats(), a.OutQuats() + a.Plan().outQuatFloats);
-        allM.insert(allM.end(), sc.frames[i].begin(), sc.frames[i].end());
-        allA.insert(allA.end(), sc.arms[i].begin(), sc.arms[i].end());
-        fps.push_back(params(i));
-    }
-    std::vector<float> baked;
-    MiyuraHost::RigFailure f = b.BakeOffline(allM, allA, fps, baked);
-    if (!f.Ok()) std::printf("  bake: %s\n", f.Describe().c_str());
-    CHECK(f.Ok());
-    CHECK(same_floats(online, baked));
-    plain = run_frames(c, sc, F);
-    CHECK(!same_floats(online, plain));
-    // 越界 mc 覆盖被拒
-    MiyuraHost::FrameParams bad = fp(F);
-    bad.moveCancelOverride = 1.5f;
-    feed(c, sc, 0);
-    CHECK(!c.Step(bad).Ok());
-    std::vector<float> o2;
-    CHECK(!b.BakeOffline(allM, std::vector<double>(16), fps, o2).Ok());
+TEST(unreal_convention_matches_the_documented_contract) {
+    const MiyuraRigHostConvention c = MiyuraHost::UnrealConvention();
+    CHECK_EQ(c.struct_size, static_cast<uint32_t>(sizeof c));
+    CHECK_EQ(c.matrix_order, MIYURA_RIG_MATRIX_COLUMN_MAJOR);  // FMatrix memory: translation in elements 12..14
+    CHECK_EQ(c.element_type, MIYURA_RIG_ELEMENT_FLOAT64);
+    CHECK_EQ(c.quat_order, MIYURA_RIG_QUAT_XYZW);
+    CHECK_EQ(c.output_rotation_ref, MIYURA_RIG_OUTPUT_REL_PARENT_POSE);
+    CHECK(c.unit_scale == 0.01);
+    // left-handed Z-up -> the right-handed +Y-up authority frame: X stays, Y and Z swap
+    const double want[9] = {1, 0, 0, 0, 0, 1, 0, 1, 0};
+    for (int k = 0; k < 9; ++k) CHECK(c.axis_map[k] == want[k]);
+    const double origin[3] = {1.0, 2.0, 3.0};
+    const MiyuraRigHostConvention o = MiyuraHost::UnrealConvention(origin, MIYURA_RIG_AXIS_PLUS_Y);
+    CHECK(o.reference_origin[2] == 3.0 && o.bone_axis == MIYURA_RIG_AXIS_PLUS_Y);
 }
 
-// 会话级输入：都能经胶水设置、改变输出，非法值被拒且不改状态
-TEST(p6_session_inputs) {
-    const uint32_t F = 16;
-    UeScene sc(F, 1.0);
-    MiyuraHost::BuildInput in = sc.input();
-    MiyuraHost::RigRuntime base;
-    CHECK(base.Build(in).Ok());
-    if (!base.Valid()) return;
-    const std::vector<float> ref = run_frames(base, sc, F);
+TEST(fill_tails_uses_first_child_and_marks_leaves) {
+    std::vector<int32_t> parents = {-1, 0, 1, 1};
+    std::vector<double> heads = {0, 0, 0, 0, 0, 10, 0, 0, 20, 0, 5, 20};
+    std::vector<double> tails;
+    std::vector<uint32_t> flags;
+    MiyuraHost::FillTails(parents, heads, tails, flags);
+    CHECK(tails[2] == 10.0);                    // bone 0 -> first child
+    CHECK(tails[3 * 1 + 2] == 20.0);            // bone 1 -> its first child (bone 2)
+    CHECK((flags[2] & MIYURA_RIG_BONE_IS_END) != 0 && (flags[3] & MIYURA_RIG_BONE_IS_END) != 0);
+    CHECK((flags[0] & MIYURA_RIG_BONE_IS_END) == 0);
+    CHECK(tails[3 * 2 + 2] > heads[3 * 2 + 2]);  // leaf extends its parent's direction
+}
 
-    {  // 地面（构建期开）：地面抬到裙摆中段
-        MiyuraHost::BuildInput g = in;
-        g.hasGround = true;
-        // 构建位 HINGE_YIELD | GROUND_FINAL_CLAMP 由胶水按 hasGround 自动叠加，宿主不必再写
-        std::vector<double> gp = host_pt(sc, 0, 0.85, 0), gn0 = host_pt(sc, 0, 0, 0), gn1 = host_pt(sc, 0, 1, 0);
-        for (int k = 0; k < 3; ++k) {
-            g.groundPoint[k] = gp[k];
-            g.groundNormal[k] = gn1[k] - gn0[k];
+TEST(slot_plan_adds_followers_and_rejects_bad_order) {
+    // 0 root, 1 child (output), 2 child of 1 (follower), 3 child of 2 (follower), 4 child of 0 (untouched)
+    const std::vector<int32_t> parents = {-1, 0, 1, 2, 0};
+    const MiyuraHost::SlotPlan plan = MiyuraHost::BuildSlotPlan({1}, parents);
+    CHECK(plan.ok);
+    CHECK_EQ(plan.ops.size(), static_cast<size_t>(3));
+    CHECK(plan.ops[0].bone == 1 && plan.ops[0].slot == 0 && plan.ops[0].parentOp == -1 && plan.ops[0].parentBone == 0);
+    CHECK(plan.ops[1].bone == 2 && plan.ops[1].slot == -1 && plan.ops[1].parentOp == 0);
+    CHECK(plan.ops[2].bone == 3 && plan.ops[2].parentOp == 1);
+    CHECK(!MiyuraHost::BuildSlotPlan({1}, {-1, 2, 0}).ok);   // child before parent
+    CHECK(!MiyuraHost::BuildSlotPlan({7}, parents).ok);      // output bone out of range
+}
+
+TEST(session_is_kept_only_for_the_same_skeleton_and_asset) {
+    const Character ch = make_character();
+    const MiyuraHost::SkeletonData& sk = ch.rig.sk;
+    const int asset = 0, other = 0;
+    CHECK(MiyuraHost::CanKeepSession(true, sk, sk, &asset, &asset));
+    CHECK(!MiyuraHost::CanKeepSession(false, sk, sk, &asset, &asset));   // first call, failed build
+    CHECK(!MiyuraHost::CanKeepSession(true, sk, sk, &asset, &other));    // another asset
+    CHECK(!MiyuraHost::CanKeepSession(true, sk, sk, &asset, nullptr));   // asset removed
+    CHECK(!MiyuraHost::CanKeepSession(true, MiyuraHost::SkeletonData(), sk, &asset, &asset));
+    MiyuraHost::SkeletonData changed = sk;
+    changed.names[3] += "_x";
+    CHECK(!MiyuraHost::CanKeepSession(true, sk, changed, &asset, &asset));
+    changed = sk;
+    changed.parents[3] = 0;
+    CHECK(!MiyuraHost::CanKeepSession(true, sk, changed, &asset, &asset));
+    changed = sk;
+    changed.restMatrices[3 * 16 + 12] += 1.0e-9;  // a re-imported mesh
+    CHECK(!MiyuraHost::CanKeepSession(true, sk, changed, &asset, &asset));
+}
+
+TEST(bones_missing_in_a_lod_follow_their_nearest_present_ancestor) {
+    const Character ch = make_character();
+    const MiyuraHost::SkeletonData& sk = ch.rig.sk;
+    const size_t n = sk.Count();
+    std::vector<int32_t> map(n);
+    for (size_t i = 0; i < n; ++i) map[i] = static_cast<int32_t>(i);
+    std::vector<uint8_t> present(n, 1u);
+    CHECK(MiyuraHost::PlanMissingSamples(map, sk, present).empty());
+    // a hand and everything below it goes: all of them hang on the forearm
+    int hand = -1, forearm = -1;
+    for (size_t i = 0; i < n; ++i) {
+        if (sk.names[i] == "hand_R") hand = static_cast<int>(i);
+        if (sk.names[i] == "lower_arm_R") forearm = static_cast<int>(i);
+    }
+    CHECK(hand >= 0 && forearm >= 0);
+    size_t gone = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const int32_t p = sk.parents[i];
+        if (static_cast<int>(i) == hand || (p >= 0 && !present[static_cast<size_t>(p)])) {
+            present[i] = 0u;
+            ++gone;
         }
-        g.groundMargin = 0.0;
-        MiyuraHost::RigRuntime rt;
-        MiyuraHost::RigFailure f = rt.Build(g);
-        if (!f.Ok()) std::printf("  ground build: %s\n", f.Describe().c_str());
-        CHECK(f.Ok());
-        if (rt.Valid()) CHECK(!same_floats(ref, run_frames(rt, sc, F)));
-        // 关闭后与基线逐位相同
-        MiyuraHost::RigRuntime off;
-        CHECK(off.Build(g).Ok());
-        if (off.Valid()) {
-            CHECK(off.SetGround(false, nullptr, nullptr, 0.0).Ok());
-            CHECK(same_floats(ref, run_frames(off, sc, F)));
-        }
     }
-    {  // 动态球：放在裙链 0 的中段
-        MiyuraHost::RigRuntime rt;
-        CHECK(rt.Build(in).Ok());
-        MiyuraRigDynamicCollider d;
-        std::memset(&d, 0, sizeof d);
-        d.type = 1;
-        d.radius = 12.0f;
-        std::vector<double> c = host_pt(sc, 0.3, 0.85, 0.0);
-        for (int k = 0; k < 3; ++k) d.point_a[k] = c[k];
-        CHECK(rt.SetDynamicColliders({d}).Ok());
-        CHECK(!same_floats(ref, run_frames(rt, sc, F)));
-        MiyuraRigDynamicCollider bad = d;
-        bad.type = 9;
-        CHECK(!rt.SetDynamicColliders({bad}).Ok());
-        CHECK(rt.SetDynamicColliders({}).Ok());
-    }
-    {  // 逐节点外力
-        MiyuraHost::RigRuntime rt;
-        CHECK(rt.Build(in).Ok());
-        std::vector<float> fz(static_cast<size_t>(rt.Info().total_node_count) * 3, 0.0f);
-        for (size_t i = 0; i < fz.size(); i += 3) fz[i] = 0.05f;
-        CHECK(rt.SetNodeForces(fz.data()).Ok());
-        CHECK(!same_floats(ref, run_frames(rt, sc, F)));
-        CHECK(rt.SetNodeForces(nullptr).Ok());
-    }
-    {  // 逐链帧标志与逐链 mc 覆盖
-        MiyuraHost::RigRuntime rt;
-        CHECK(rt.Build(in).Ok());
-        CHECK(rt.SetChainFrameFlags(-1, MIYURA_RIG_CHAIN_FRAME_SKIP_STATIC_COLLISION).Ok());
-        CHECK(!rt.SetChainFrameFlags(99, 0).Ok());
-        CHECK(rt.SetChainMoveCancelOverride(0, 1.0f).Ok());
-        CHECK(!rt.SetChainMoveCancelOverride(0, 2.0f).Ok());
-        CHECK(!same_floats(ref, run_frames(rt, sc, F)));
-    }
-    {  // 预热：立即与推迟
-        MiyuraHost::RigRuntime w, d;
-        CHECK(w.Build(in).Ok() && d.Build(in).Ok());
-        feed(w, sc, 0);
-        MiyuraHost::RigFailure wf = w.Warmup(8);
-        if (!wf.Ok()) std::printf("  warmup: %s\n", wf.Describe().c_str());
-        CHECK(wf.Ok());
-        CHECK(!same_floats(ref, run_frames(w, sc, F)));
-        CHECK(d.SetDeferredWarmup(8).Ok());
-        CHECK(!same_floats(ref, run_frames(d, sc, F)));
+    const std::vector<MiyuraHost::MissingSample> plan = MiyuraHost::PlanMissingSamples(map, sk, present);
+    CHECK_EQ(plan.size(), gone);
+    CHECK(gone > 1u);
+    // the forearm turned a quarter about Z and moved: the derived matrix is the bone carried along rigidly
+    const double move[16] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 7, -3, 2, 1};
+    for (const MiyuraHost::MissingSample& m : plan) {
+        CHECK_EQ(m.ancestor, forearm);
+        double anc[16], got[16], want[16];
+        MiyuraHost::Multiply(&sk.restMatrices[static_cast<size_t>(forearm) * 16u], move, anc);
+        MiyuraHost::Multiply(m.relative, anc, got);
+        MiyuraHost::Multiply(&sk.restMatrices[static_cast<size_t>(map[static_cast<size_t>(m.row)]) * 16u], move, want);
+        for (int k = 0; k < 16; ++k) CHECK(std::fabs(got[k] - want[k]) < 1.0e-9);
     }
 }
 
-// .miyura：分析模式导出 → 资产模式建会话，逐帧输出逐位相同；资产信息标识资产模式
-TEST(p6_asset_roundtrip) {
-    const uint32_t F = 12;
-    UeScene sc(F, 1.0);
-    MiyuraHost::BuildInput in = sc.input();
-    MiyuraHost::RigRuntime a;
-    CHECK(a.Build(in).Ok());
-    if (!a.Valid()) return;
-    std::string doc;
-    MiyuraHost::RigFailure ef = a.ExportAsset(doc);
-    if (!ef.Ok()) std::printf("  export: %s\n", ef.Describe().c_str());
-    CHECK(ef.Ok() && !doc.empty());
-    CHECK(a.AssetInfo().mode == 0u);
-    MiyuraHost::BuildInput ai;
-    ai.skeleton = &sc.sk;
-    for (int k = 0; k < 3; ++k) ai.referenceOrigin[k] = sc.ue.reference_origin[k];
-    ai.assetText = doc;
-    MiyuraHost::RigRuntime b;
-    MiyuraHost::BuildReport rep;
-    MiyuraHost::RigFailure bf = b.Build(ai, &rep);
-    if (!bf.Ok()) std::printf("  asset build: %s\n", bf.Describe().c_str());
-    CHECK(bf.Ok());
-    if (!b.Valid()) return;
-    CHECK(b.AssetInfo().mode == 1u && rep.builtChains == 3u);
-    CHECK(same_floats(run_frames(a, sc, F), run_frames(b, sc, F)));
-    std::string doc2;
-    CHECK(b.ExportAsset(doc2).Ok() && doc2 == doc);
-    ai.assetText = "{";
-    MiyuraHost::RigRuntime c;
-    CHECK(!c.Build(ai).Ok() && !c.Valid());
+TEST(reference_translation_is_for_driven_bones_below_a_parent) {
+    CHECK(MiyuraHost::TakesReferenceTranslation(true, 0, 3));
+    CHECK(!MiyuraHost::TakesReferenceTranslation(false, 0, 3));  // option off: nothing changes
+    CHECK(!MiyuraHost::TakesReferenceTranslation(true, -1, 3));  // a follower
+    CHECK(!MiyuraHost::TakesReferenceTranslation(true, 0, -1));  // a root bone
+    const double anim[3] = {1.0, 2.0, 3.0}, ref[3] = {0.1, 0.2, 0.3};
+    double out[3];
+    MiyuraHost::BlendTranslation(anim, ref, 1.0, out);
+    CHECK(out[0] == ref[0] && out[1] == ref[1] && out[2] == ref[2]);
+    MiyuraHost::BlendTranslation(anim, ref, 0.5, out);
+    CHECK(std::fabs(out[2] - 1.65) < 1.0e-12);
 }
 
-// 构建期能力：蒙皮 + 网格拟合、世界碰撞体（含二级层）、X4、实例级扩展参数、自动 X2 / 跨链目标、选择 / 构建位、参考骨推导 推导查询
-TEST(p6_build_capabilities) {
-    const uint32_t F = 10;
-    UeScene sc(F, 1.0);
-    MiyuraHost::BuildInput in = sc.input();
-    MiyuraHost::RigRuntime base;
-    CHECK(base.Build(in).Ok());
-    if (!base.Valid()) return;
-    const std::vector<float> ref = run_frames(base, sc, F);
-
-    {  // 蒙皮 + 网格拟合：脊柱与头各拟合出原语
-        MiyuraHost::SkinData skin;
-        const double sh[3] = {0, 1.1, 0}, st[3] = {0, 1.4, 0}, hh[3] = {0, 1.4, 0}, ht[3] = {0, 1.65, 0};
-        ring_verts(sc, skin, bone_of(sc, "spine"), sh, st, 0.12, 40);
-        ring_verts(sc, skin, bone_of(sc, "head"), hh, ht, 0.09, 40);
-        MiyuraHost::BuildInput m = in;
-        m.skin = &skin;
-        m.meshFit.enabled = true;
-        MiyuraHost::RigRuntime rt;
-        MiyuraHost::RigFailure f = rt.Build(m);
-        if (!f.Ok()) std::printf("  meshfit build: %s\n", f.Describe().c_str());
-        CHECK(f.Ok());
-        if (rt.Valid()) {
-            MiyuraRigMeshFitInfo mi;
-            std::memset(&mi, 0, sizeof mi);
-            mi.struct_size = sizeof mi;
-            CHECK(miyura_rig_get_mesh_fit_info(rt.Context(), &mi) == MIYURA_RIG_OK);
-            CHECK(mi.valid == 1u && mi.fitted_count >= 1u && mi.vertex_count == 80u);
-        }
-        // [宿主对齐] Blender 口径：没有蒙皮、或有世界碰撞体时不跑拟合（不报错），结果与不开拟合逐位相同
-        MiyuraHost::BuildInput nm = in;
-        nm.meshFit.enabled = true;
-        MiyuraHost::RigRuntime noSkin;
-        CHECK(noSkin.Build(nm).Ok());
-        if (noSkin.Valid()) CHECK(same_floats(ref, run_frames(noSkin, sc, F)));
-        MiyuraHost::BuildInput wm = m;
-        MiyuraHost::WorldColliderDef far;
-        far.bone = "hips";
-        far.shapeHint = MIYURA_RIG_WORLD_COLLIDER_SPHERE;
-        far.dimensions[0] = far.dimensions[1] = far.dimensions[2] = 1.0;
-        far.worldMatrix[12] = 1.0e4;  // 远离全部节点，只用来触发“有世界碰撞体”
-        wm.worldColliders.push_back(far);
-        MiyuraHost::RigRuntime withWorld;
-        CHECK(withWorld.Build(wm).Ok());
-        if (withWorld.Valid()) {
-            MiyuraRigMeshFitInfo mi;
-            std::memset(&mi, 0, sizeof mi);
-            mi.struct_size = sizeof mi;
-            miyura_rig_get_mesh_fit_info(withWorld.Context(), &mi);
-            CHECK(mi.valid == 0u && mi.fitted_count == 0u);
-        }
-    }
-    {  // 世界碰撞体：主层改变输出；二级层不开帧标志时与基线逐位相同，开了才生效
-        MiyuraHost::WorldColliderDef w;
-        w.bone = "hips";
-        w.shapeHint = MIYURA_RIG_WORLD_COLLIDER_SPHERE;
-        w.dimensions[0] = w.dimensions[1] = w.dimensions[2] = 24.0;
-        std::vector<double> c = host_pt(sc, 0.3, 0.85, 0.0);
-        for (int k = 0; k < 3; ++k) w.worldMatrix[12 + k] = c[k];  // UE：列主序，平移在 12..14
-        MiyuraHost::BuildInput p1 = in;
-        p1.worldColliders.push_back(w);
-        MiyuraHost::RigRuntime r1;
-        MiyuraHost::RigFailure f1 = r1.Build(p1);
-        if (!f1.Ok()) std::printf("  world build: %s\n", f1.Describe().c_str());
-        CHECK(f1.Ok());
-        if (r1.Valid()) CHECK(!same_floats(ref, run_frames(r1, sc, F)));
-        MiyuraHost::BuildInput p2 = p1;
-        p2.worldColliders[0].layerFlags = MIYURA_RIG_COLLIDER_LAYER_SECONDARY;
-        MiyuraHost::RigRuntime r2, r3;
-        CHECK(r2.Build(p2).Ok() && r3.Build(p2).Ok());
-        if (r2.Valid() && r3.Valid()) {
-            CHECK(same_floats(ref, run_frames(r2, sc, F)));
-            CHECK(r3.SetChainFrameFlags(-1, MIYURA_RIG_CHAIN_FRAME_ENABLE_SECONDARY_ENV).Ok());
-            CHECK(!same_floats(ref, run_frames(r3, sc, F)));
-        }
-    }
-    {  // X4 世界平面、实例级扩展参数、自动 X2 + 跨链目标、选择 / 构建位、档案 1 显式
-        MiyuraHost::BuildInput x = in;
-        MiyuraHost::X4PrimDef pl;
-        pl.kind = 4;
-        std::vector<double> o = host_pt(sc, 0, 0.8, 0), n0 = host_pt(sc, 0, 0, 0), n1 = host_pt(sc, 0, 1, 0);
-        for (int k = 0; k < 3; ++k) {
-            pl.pointA[k] = o[k];
-            pl.pointB[k] = n1[k] - n0[k];
-        }
-        x.x4Prims.push_back(pl);
-        x.autoX2.push_back(MiyuraHost::AutoX2Def{"skirt", 4, true, 0.5f, 1.1f});
-        x.autoTargetPresets.push_back("skirt");
-        x.selectFlags = MIYURA_RIG_SELECT_BIDIRECTIONAL;
-        x.buildFlags = MIYURA_RIG_BUILD_EXPAND_HINGE_TO_REST;
-        x.profileVersion = 1;
-        MiyuraHost::RigRuntime rt;
-        MiyuraHost::RigFailure f = rt.Build(x);
-        if (!f.Ok()) std::printf("  x4/x2 build: %s\n", f.Describe().c_str());
-        CHECK(f.Ok());
-        if (rt.Valid()) {
-            CHECK(!same_floats(ref, run_frames(rt, sc, F)));
-            size_t need = 0;
-            CHECK(miyura_rig_get_x2_links(rt.Context(), nullptr, 0, &need) != MIYURA_RIG_ERR_NULL_POINTER && need >= 2u);
-            // 非人形骨架，推导全为 -1，数量 = 发现链数
-            const std::vector<int32_t> r = rt.SuggestReferenceBones();
-            CHECK(r.size() == 3u);
-            for (int32_t b : r) CHECK(b == -1);
-        }
-        MiyuraHost::BuildInput bad = in;
-        bad.extParams.push_back(MiyuraHost::ExtParamDef{2u, "no_such_field", {1.0f}});
-        MiyuraHost::RigRuntime rb;
-        CHECK(!rb.Build(bad).Ok());
-        MiyuraHost::BuildInput bp = in;
-        bp.profileVersion = 7;
-        MiyuraHost::RigRuntime rp;
-        CHECK(!rp.Build(bp).Ok());
-    }
+TEST(solved_translation_is_for_sheet_bones_on_an_unscaled_component) {
+    const float solved[3] = {9.0f, -1.0f, 0.5f};
+    const double one[3] = {1.0, 1.0, 1.0}, hundred[3] = {100.0, 100.0, 100.0}, two[3] = {2.0, 2.0, 2.0}, skew[3] = {1.0, 2.0, 1.0};
+    double out[3];
+    CHECK(MiyuraHost::SolvedTranslation(true, 3, solved, one, one, out));
+    CHECK(out[0] == 9.0 && out[1] == -1.0 && out[2] == 0.5);
+    CHECK(MiyuraHost::SolvedTranslation(true, 3, solved, one, hundred, out));  // a scaled parent bone: its own units
+    CHECK(std::fabs(out[0] - 0.09) < 1.0e-12);
+    CHECK(!MiyuraHost::SolvedTranslation(false, 3, solved, one, one, out));  // a chain's bone or a follower
+    CHECK(!MiyuraHost::SolvedTranslation(true, -1, solved, one, one, out));  // a root bone
+    CHECK(!MiyuraHost::SolvedTranslation(true, 3, solved, two, one, out));   // a scaled component
+    CHECK(!MiyuraHost::SolvedTranslation(true, 3, solved, one, skew, out));  // a parent scaled unevenly
 }
 
-// 清理后：参数类预设改动直接热更新（不再整段重跑模型阶段）
-TEST(p6_update_params_hot_without_rerun) {
-    const uint32_t F = 6;
-    UeScene sc(F, 1.0);
+TEST(sheet_rows_give_solved_positions_in_the_parents_frame) {
+    const Character ch = make_character();
     MiyuraHost::RigRuntime rt;
-    CHECK(rt.Build(sc.input()).Ok());
-    if (!rt.Valid()) return;
-    run_frames(rt, sc, 3);
-    MiyuraHost::RigFailure uf;
-    std::string np = rs::test_presets_json();
-    const size_t at = np.find("\"stiffness\":0.02");
-    CHECK(at != std::string::npos);
-    np.replace(at, 16, "\"stiffness\":0.05");
-    const MiyuraHost::RigRuntime::UpdateResult r = rt.UpdateParams(np, &uf);
-    if (r != MiyuraHost::RigRuntime::UpdateResult::Hot) std::printf("  update: %s\n", uf.Describe().c_str());
-    CHECK(r == MiyuraHost::RigRuntime::UpdateResult::Hot);
-    run_frames(rt, sc, F, 3);
-}
-
-// 宿主对齐：逐链覆盖、X2 手动连接、扩展启停、候选建议、会话级输入、资产模式口径、诊断与预设编辑
-TEST(align011_glue_entries) {
-    const uint32_t F = 12;
-    UeScene sc(F, 1.0);
-    MiyuraHost::BuildInput in = sc.input();
-    MiyuraHost::RigRuntime base;
-    MiyuraHost::BuildReport baseRep;
-    CHECK(base.Build(in, &baseRep).Ok());
-    if (!base.Valid()) return;
-    const std::vector<float> ref = run_frames(base, sc, F);
-    auto chainIdx = [&](MiyuraHost::RigRuntime& rt, const char* root) {
-        for (uint32_t c = 0; c < rt.Info().chain_count + 8; ++c) {
-            MiyuraRigChainInfo ci{};
-            ci.struct_size = sizeof ci;
-            if (miyura_rig_get_chain_info(rt.Context(), c, &ci) != MIYURA_RIG_OK) break;
-            if (ci.root_bone >= 0 && sc.sk.names[static_cast<size_t>(ci.root_bone)] == root) return static_cast<int32_t>(c);
-        }
-        return -1;
-    };
-
-    {  // 逐链覆盖：碰撞开关 / 过滤 / 跨链目标 / 节点掩码 / 同伴 / 朝向参考 / 内含形状，逐项读回
-        MiyuraHost::BuildInput o = in;
-        MiyuraHost::ChainOverrideDef c;
-        c.rootBone = "skirt_0_1";
-        c.collisionEnabled = 1;
-        c.hasFilter = true;
-        c.group = 3;
-        c.ignoreMask = 0;
-        c.targetRoot = "skirt_1_1";
-        c.companions.push_back(MiyuraHost::CompanionDef{1, "skirt_1_1", 1});
-        MiyuraHost::OrientRefDef od;
-        od.node = 1;
-        const char* rr[5] = {"skirt_0_1", "skirt_0_1", "skirt_0_1", "skirt_1_1", "skirt_2_1"};
-        const uint32_t nn[5] = {1, 0, 2, 1, 1};
-        for (int k = 0; k < 5; ++k) od.t[k] = MiyuraHost::OrientTargetDef{rr[k], nn[k], false};
-        c.orientRefs.push_back(od);
-        c.contain = true;
-        c.containMargin = 0.02f;
-        c.nodeMasks.push_back(MiyuraHost::NodeMaskDef{0, 0x6});
-        o.chainOverrides.push_back(c);
-        MiyuraHost::RigRuntime rt;
-        MiyuraHost::RigFailure f = rt.Build(o);
-        if (!f.Ok()) std::printf("  overrides: %s\n", f.Describe().c_str());
-        CHECK(f.Ok());
-        if (rt.Valid()) {
-            const int32_t c0 = chainIdx(rt, "skirt_0_1"), c1 = chainIdx(rt, "skirt_1_1");
-            CHECK(c0 >= 0 && c1 >= 0);
-            MiyuraRigChainTargetInfo ti{};
-            ti.struct_size = sizeof ti;
-            CHECK(miyura_rig_get_chain_target(rt.Context(), static_cast<uint32_t>(c0), &ti, nullptr) == MIYURA_RIG_OK && ti.target_chain == c1);
-            uint64_t m = 0;
-            CHECK(miyura_rig_get_collider_node_mask(rt.Context(), static_cast<uint32_t>(c0), 0, &m) == MIYURA_RIG_OK && m == 0x6u);
-            size_t need = 0;
-            miyura_rig_get_chain_companions(rt.Context(), static_cast<uint32_t>(c0), 1, nullptr, 0, &need);
-            CHECK(need == 1u);
-            MiyuraRigOrientRef orf{};
-            orf.struct_size = sizeof orf;
-            uint32_t set = 0;
-            CHECK(miyura_rig_get_node_orient_ref(rt.Context(), static_cast<uint32_t>(c0), 1, &orf, &set) == MIYURA_RIG_OK && set == 1u);
-            need = 0;
-            miyura_rig_get_x4_selection(rt.Context(), static_cast<uint32_t>(c0), nullptr, 0, &need);
-            CHECK(need >= 1u);
-            const std::vector<std::string> L = rt.Diagnostics();
-            bool hasChain = false, hasSess = false, hasMask = false;
-            for (const std::string& ln : L) {
-                hasChain = hasChain || ln.rfind("[chain0]", 0) == 0;
-                hasSess = hasSess || ln.rfind("[session]", 0) == 0;
-                hasMask = hasMask || ln.rfind("[nmask] skirt_0_1 col0=0x6", 0) == 0;
+    CHECK(rt.Build(make_input(ch.rig.sk)).Ok());
+    const size_t rows = rt.OutputBones().size();
+    // the rest translation of every output bone along its parent's axes (the columns of the rest matrix)
+    std::vector<double> rest(rows * 3u, 0.0);
+    size_t cloth = 0;
+    for (size_t k = 0; k < rows; ++k) {
+        const size_t b = static_cast<size_t>(rt.SampleMap()[rt.OutputBones()[k].bone]);
+        const int p = ch.rig.sk.parents[b];
+        CHECK(p >= 0);
+        if (p < 0) return;
+        for (size_t a = 0; a < 3; ++a)
+            for (size_t j = 0; j < 3; ++j)
+                rest[k * 3u + a] += ch.rig.sk.restMatrices[static_cast<size_t>(p) * 16u + 4u * a + j] *
+                                    (ch.rig.sk.heads[b * 3u + j] - ch.rig.sk.heads[static_cast<size_t>(p) * 3u + j]);
+        const bool skirt = ch.rig.sk.names[b].rfind("skirt_", 0) == 0;
+        CHECK(rt.IsSheetRow(static_cast<int32_t>(k)) == skirt);
+        cloth += skirt ? 1u : 0u;
+    }
+    CHECK(cloth > 0u);
+    CHECK(!rt.IsSheetRow(-1) && !rt.IsSheetRow(static_cast<int32_t>(rows)));
+    size_t at_rest = 0;  // sheet bones within 0.1 mm of their rest translation
+    auto off_rest = [&]() {
+        double worst = 0.0;
+        at_rest = 0;
+        for (size_t k = 0; k < rows; ++k) {
+            if (!rt.IsSheetRow(static_cast<int32_t>(k))) continue;
+            double d = 0.0;
+            for (size_t a = 0; a < 3; ++a) {
+                const double e = static_cast<double>(rt.OutPositions()[k * 3u + a]) - rest[k * 3u + a];
+                d += e * e;
             }
-            CHECK(!L.empty() && hasChain && hasSess && hasMask);
+            worst = std::fmax(worst, std::sqrt(d));
+            at_rest += d < 1.0e-4 ? 1u : 0u;
         }
-        MiyuraHost::BuildInput bad = in;
-        MiyuraHost::ChainOverrideDef nc;
-        nc.rootBone = "no_such_root";
-        nc.collisionEnabled = 0;
-        bad.chainOverrides.push_back(nc);
-        MiyuraHost::RigRuntime rb;
-        const MiyuraHost::RigFailure bf = rb.Build(bad);
-        CHECK(!bf.Ok() && bf.boneName == "no_such_root");
+        return worst;
+    };
+    CHECK(!run(rt, ch.rig.sk, 1).empty());
+    CHECK(off_rest() < 1.5);  // centimetres: the body's colliders push two columns out by one
+    CHECK(at_rest * 4u > cloth * 3u);  // the others come out as the rest translations
+    CHECK(!run(rt, ch.rig.sk, 40, 2.0).empty());
+    std::printf("  sheet bones leave their rest translation by up to %.3f cm\n", off_rest());
+    CHECK(off_rest() > 0.01);
+}
+
+TEST(build_discovers_chains_and_cloth_sheets_from_the_unreal_skeleton) {
+    const Character ch = make_character();
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    MiyuraHost::RigRuntime rt;
+    MiyuraHost::BuildReport rep;
+    const MiyuraHost::Failure f = rt.Build(in, &rep);
+    CHECK(f.Ok());
+    if (!f.Ok()) {
+        std::printf("  build: %s\n", f.Describe().c_str());
+        return;
     }
-    {  // X2 手动连接：用建议值建模，读回条数一致
-        MiyuraHost::BuildInput x = in;
-        x.autoX2.push_back(MiyuraHost::AutoX2Def{"skirt"});
-        MiyuraHost::RigRuntime sug;
-        CHECK(sug.Build(x).Ok());
-        const std::vector<MiyuraHost::X2LinkDef> links = sug.SuggestX2Links();
-        CHECK(links.size() >= 2u);
-        MiyuraHost::BuildInput m = in;
-        m.x2Links = links;
-        m.extParams.push_back(MiyuraHost::ExtParamDef{2u, "iteration_count", {4.0f}});  // 实例级（自动 X2 会顺带设置）
-        MiyuraHost::RigRuntime rt;
-        MiyuraHost::RigFailure f = rt.Build(m);
-        if (!f.Ok()) std::printf("  x2 links: %s\n", f.Describe().c_str());
-        CHECK(f.Ok());
-        if (rt.Valid()) {
-            size_t need = 0;
-            miyura_rig_get_x2_links(rt.Context(), nullptr, 0, &need);
-            CHECK(need == links.size());
-            CHECK(same_floats(run_frames(sug, sc, F), run_frames(rt, sc, F)));  // 手动填建议值 = 自动 X2
-        }
-        CHECK(MiyuraHost::AutoX2Def{}.maxStretchRatio == 1.2f);  // 照抄 Blender
+    CHECK(rt.Valid());
+    CHECK(rep.chains >= 2u);
+    CHECK(rep.sheets >= 1u);
+    CHECK(rep.sheetNodes > 0u && rep.outputBones > 0u);
+    CHECK_EQ(rt.SampleMap().size(), ch.rig.sk.Count());
+    CHECK(rt.SampleMap()[5] == 5);
+    CHECK_EQ(rt.Info().skeleton_bone_count, static_cast<uint32_t>(ch.rig.sk.Count()));
+
+    // cloth bone mapping: every sheet bone is a skirt bone and every skirt bone that is simulated shows up
+    const std::vector<MiyuraHost::ClothBone> cloth = rt.ClothBones();
+    CHECK(!cloth.empty());
+    for (const MiyuraHost::ClothBone& c : cloth) {
+        CHECK(c.hostBone >= 0 && ch.rig.sk.names[static_cast<size_t>(c.hostBone)].rfind("skirt_", 0) == 0);
+        CHECK(c.sheetIndex < rep.sheets);
     }
-    {  // 候选建议：标出有动画的身体骨后，与只按命名规则建出同一组链
-        MiyuraHost::SkeletonData sk2 = sc.sk;
-        for (size_t i = 0; i < sk2.names.size(); ++i)
-            if (sk2.names[i].rfind("skirt_", 0) != 0) sk2.flags[i] |= MIYURA_RIG_BONE_HAS_ANIMATION;
-        MiyuraHost::BuildInput s = in;
-        s.skeleton = &sk2;
-        s.candidateMode = MiyuraHost::CandidateMode::Suggest;
-        MiyuraHost::RigRuntime rt;
-        MiyuraHost::BuildReport rep;
-        MiyuraHost::RigFailure f = rt.Build(s, &rep);
-        if (!f.Ok()) std::printf("  suggest: %s\n", f.Describe().c_str());
-        CHECK(f.Ok() && rep.builtChains == baseRep.builtChains);
-    }
-    {  // 扩展启停：显式打开 X2 扩展可建模
-        MiyuraHost::BuildInput e = in;
-        e.extEnabled.push_back({2u, true});
-        MiyuraHost::RigRuntime rt;
-        CHECK(rt.Build(e).Ok());
-    }
-    {  // 会话级输入：延迟预热、move_cancel 覆盖、逐节点外力都改变输出；帧标志可读回
-        MiyuraHost::BuildInput w = in;
-        w.deferredWarmup = 8;
-        MiyuraHost::RigRuntime r1;
-        CHECK(r1.Build(w).Ok());
-        if (r1.Valid()) CHECK(!same_floats(ref, run_frames(r1, sc, F)));
-        MiyuraHost::BuildInput mc = in;
-        mc.moveCancelOverride = 1.0f;
-        mc.chainFrameFlags = MIYURA_RIG_CHAIN_FRAME_SKIP_STATIC_COLLISION;
-        MiyuraHost::RigRuntime r2;
-        CHECK(r2.Build(mc).Ok());
-        if (r2.Valid()) {
-            uint32_t ff = 0;
-            CHECK(miyura_rig_session_get_chain_frame_flags(r2.Session(), 0, &ff, nullptr) == MIYURA_RIG_OK &&
-                  ff == MIYURA_RIG_CHAIN_FRAME_SKIP_STATIC_COLLISION);
-            CHECK(!same_floats(ref, run_frames(r2, sc, F)));
-        }
-        MiyuraHost::BuildInput nf = in;
-        nf.nodeForce[0] = 0.05f;
-        MiyuraHost::RigRuntime r3;
-        CHECK(r3.Build(nf).Ok());
-        if (r3.Valid()) CHECK(!same_floats(ref, run_frames(r3, sc, F)));
-    }
-    {  // 资产模式照 Blender：不载规则 / 预设、不声明向上轴、骨骼标志全 0 —— 给了也不影响结果
-        std::string asset;
-        CHECK(base.ExportAsset(asset).Ok());
-        MiyuraHost::BuildInput a = in;
-        a.assetText = asset;
-        MiyuraHost::BuildInput b = a;
-        b.presetsJson = "not json";
-        b.rulesJson.clear();
-        b.hasWorldUp = true;
-        MiyuraHost::RigRuntime ra, rb;
-        CHECK(ra.Build(a).Ok() && rb.Build(b).Ok());
-        if (ra.Valid() && rb.Valid()) CHECK(same_floats(run_frames(ra, sc, F), run_frames(rb, sc, F)));
-    }
-    {  // 预设编辑走 rig 的 set_preset_param + export_presets；实例级字段被 215 拦下
-        std::string out;
-        MiyuraHost::RigFailure f = MiyuraHost::ApplyPresetParams(in.presetsJson, {{"skirt", "stiffness", {0.07f}}}, out);
-        if (!f.Ok()) std::printf("  preset edit: %s\n", f.Describe().c_str());
-        CHECK(f.Ok() && !out.empty() && out != in.presetsJson);
-        MiyuraHost::RigRuntime rt;
-        CHECK(rt.Build(in).Ok());
-        if (rt.Valid()) CHECK(rt.UpdateParams(out) == MiyuraHost::RigRuntime::UpdateResult::Hot);
-        std::string inst;
-        for (const MiyuraHost::ParamMeta& m : MiyuraHost::LoadParamMeta())
-            if ((m.info.flags & MIYURA_RIG_PARAM_FLAG_INSTANCE) && inst.empty()) inst = m.name;
-        CHECK(!inst.empty());
-        std::string out2;
-        const MiyuraHost::RigFailure f2 = MiyuraHost::ApplyPresetParams(in.presetsJson, {{"", inst, {1.0f}}}, out2);
-        CHECK(!f2.Ok() && f2.code == MIYURA_RIG_CODE_EXT_INSTANCE_FIELD);
+    CHECK(MiyuraHost::ReportLines(rep).size() == rep.chainList.size() + 2);  // summary, identity, one line per chain
+    // output bones as host indices line up with the plan
+    const std::vector<int32_t> out = rt.OutputHostBones();
+    CHECK_EQ(out.size(), rt.OutputBones().size());
+    CHECK(MiyuraHost::BuildSlotPlan(out, ch.rig.sk.parents).ok);
+}
+
+TEST(output_rotations_are_unit_and_stay_near_rest_for_a_static_pose) {
+    const Character ch = make_character();
+    MiyuraHost::RigRuntime rt;
+    CHECK(rt.Build(make_input(ch.rig.sk)).Ok());
+    const std::vector<float> q = run(rt, ch.rig.sk, 60);
+    CHECK(!q.empty());
+    const std::vector<double> rest = rest_local_quats(ch.rig.sk);
+    const size_t rows = rt.OutputBones().size();
+    for (size_t k = 0; k < q.size() / 4; ++k) {
+        const float* r = &q[k * 4];
+        const float n = r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3];
+        CHECK(n > 0.999f && n < 1.001f);
+        if (k < rows * 59) continue;
+        // settled: every output row stays within ~50 degrees of the parent-relative rest rotation (sign-agnostic)
+        const double* rr = &rest[static_cast<size_t>(rt.SampleMap()[rt.OutputBones()[k - rows * 59].bone]) * 4];
+        const double dot = r[0] * rr[0] + r[1] * rr[1] + r[2] * rr[2] + r[3] * rr[3];
+        if (std::fabs(dot) <= 0.9) std::printf("  row %zu %s dot %.4f\n", k - rows * 59, ch.rig.sk.names[static_cast<size_t>(rt.SampleMap()[rt.OutputBones()[k - rows * 59].bone])].c_str(), dot);
+        CHECK(std::fabs(dot) > 0.9);
     }
 }
 
-TFW_MAIN()
+TEST(two_runtimes_give_bit_identical_output) {
+    const Character ch = make_character();
+    MiyuraHost::RigRuntime a, b;
+    CHECK(a.Build(make_input(ch.rig.sk)).Ok());
+    CHECK(b.Build(make_input(ch.rig.sk)).Ok());
+    const std::vector<float> qa = run(a, ch.rig.sk, 40, 0.8);
+    const std::vector<float> qb = run(b, ch.rig.sk, 40, 0.8);
+    CHECK(!qa.empty() && bit_equal(qa, qb));
+}
+
+TEST(wind_in_unreal_axes_moves_the_hair_and_flips_with_the_sign) {
+    const Character ch = make_character(false);
+    MiyuraHost::RigRuntime a, b, c;
+    CHECK(a.Build(make_input(ch.rig.sk)).Ok());
+    CHECK(b.Build(make_input(ch.rig.sk)).Ok());
+    CHECK(c.Build(make_input(ch.rig.sk)).Ok());
+    const float plusY[3] = {0.0f, 8.0f, 0.0f}, minusY[3] = {0.0f, -8.0f, 0.0f};
+    const std::vector<float> still = run(a, ch.rig.sk, 90);
+    const std::vector<float> qp = run(b, ch.rig.sk, 90, 0.0, plusY);
+    const std::vector<float> qm = run(c, ch.rig.sk, 90, 0.0, minusY);
+    CHECK(!bit_equal(qp, still) && !bit_equal(qm, still) && !bit_equal(qp, qm));
+    // End to end: a wind along +Y of the Unreal world carries the right (+Y) hanging tip outward, toward +Y; a wind along -Y does the same for the
+    // left tip toward -Y. The tips are rebuilt from the output rotations by plain forward kinematics in the host frame, so a wrong handedness /
+    // unit conversion would flip or shrink the displacement. (The inward directions would run into the head collider, so they are not measured.)
+    const int tipR = bone_index(ch.rig.sk, "twintail_R_06"), tipL = bone_index(ch.rig.sk, "twintail_L_06");
+    CHECK(tipR >= 0 && tipL >= 0);
+    const auto y_of = [&](MiyuraHost::RigRuntime& rt, const std::vector<float>& q, int bone) {
+        return head_after(ch.rig.sk, rt, q, 89)[static_cast<size_t>(bone) * 3 + 1];
+    };
+    const double rStill = y_of(a, still, tipR), rPlus = y_of(b, qp, tipR);
+    const double lStill = y_of(a, still, tipL), lMinus = y_of(c, qm, tipL);
+    CHECK(std::fabs(rStill - 14.0) < 1e-3 && std::fabs(lStill + 14.0) < 1e-3);  // the rest pose reproduces exactly
+    // 8 m/s is 3.2 m/s^2 on hair: a lock 15 cm long, of a material that bends over 16 cm, gives 3.9 mm
+    CHECK(rPlus > rStill + 0.2);
+    CHECK(lMinus < lStill - 0.2);
+}
+
+TEST(workflow_controls_reach_the_session) {
+    const Character ch = make_character(false);
+    auto build = [&](const MiyuraHost::SessionSettings& s, MiyuraHost::RigRuntime& rt) {
+        MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+        in.session = s;
+        return rt.Build(in);
+    };
+    // root linear inertia: with the character running along X the hair lags at 1 and follows rigidly at 0
+    MiyuraHost::SessionSettings full, rigid;
+    rigid.rootLinearInertiaScale = 0.0f;
+    MiyuraHost::RigRuntime a, b;
+    CHECK(build(full, a).Ok() && build(rigid, b).Ok());
+    CHECK(!bit_equal(run(a, ch.rig.sk, 40, 1.5), run(b, ch.rig.sk, 40, 1.5)));
+    // root angular inertia is accepted and changes nothing for pure translation... but must be a legal value
+    MiyuraHost::SessionSettings ang;
+    ang.rootAngularInertiaScale = 0.0f;
+    MiyuraHost::RigRuntime c;
+    CHECK(build(ang, c).Ok());
+    // warm-up: hair that starts inside the arm is pushed out during the silent steps, so the first reset frame already differs
+    const Character stuck = make_character(false, true);
+    MiyuraHost::SessionSettings warm;
+    warm.warmupSteps = 60;
+    auto build_stuck = [&](const MiyuraHost::SessionSettings& s, MiyuraHost::RigRuntime& rt) {
+        MiyuraHost::BuildInput in = make_input(stuck.rig.sk);
+        in.session = s;
+        return rt.Build(in);
+    };
+    MiyuraHost::RigRuntime d, e;
+    CHECK(build_stuck(full, d).Ok() && build_stuck(warm, e).Ok());
+    CHECK(!bit_equal(run(d, stuck.rig.sk, 1), run(e, stuck.rig.sk, 1)));
+    // out-of-range values are refused by the library, not silently clamped
+    MiyuraHost::SessionSettings bad;
+    bad.maxDtClamp = -1.0f;
+    MiyuraHost::RigRuntime f;
+    CHECK(!build(bad, f).Ok());
+    // time policies
+    for (uint32_t policy : {MiyuraHost::kTimeFixed60, MiyuraHost::kTimeSubstepFixed, MiyuraHost::kTimeVariableDtClamped}) {
+        MiyuraHost::SessionSettings s;
+        s.timePolicy = policy;
+        MiyuraHost::RigRuntime g;
+        CHECK(build(s, g).Ok());
+        CHECK(!run(g, ch.rig.sk, 5).empty());
+    }
+}
+
+TEST(max_dt_clamp_drops_the_excess_and_reset_restores_the_start_state) {
+    const Character ch = make_character(false);
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    in.session.maxDtClamp = 0.05f;
+    MiyuraHost::RigRuntime a, b;
+    CHECK(a.Build(in).Ok() && b.Build(in).Ok());
+    // a hitch of 3 s is clamped to the limit: the result equals a 0.05 s step
+    auto two_frames = [&](MiyuraHost::RigRuntime& rt, float dt) {
+        std::vector<float> out;
+        for (int f = 0; f < 2; ++f) {
+            double* m = rt.InMatrices();
+            for (size_t i = 0; i < rt.SampleMap().size(); ++i)
+                std::memcpy(m + i * 16, &ch.rig.sk.restMatrices[i * 16], sizeof(double) * 16);
+            MiyuraHost::FrameParams p;
+            p.frameIndex = f;
+            p.reset = f == 0;
+            p.dtSeconds = f == 0 ? 1.0f / 60.0f : dt;
+            CHECK(rt.Step(p).Ok());
+            out.assign(rt.OutQuats(), rt.OutQuats() + rt.OutputBones().size() * 4);
+        }
+        return out;
+    };
+    CHECK(bit_equal(two_frames(a, 3.0f), two_frames(b, 0.05f)));
+
+    // reset frame after a long run returns exactly the state of the very first reset frame
+    MiyuraHost::RigRuntime c;
+    CHECK(c.Build(make_input(ch.rig.sk)).Ok());
+    const std::vector<float> first = run(c, ch.rig.sk, 1);
+    run(c, ch.rig.sk, 50, 2.0);
+    const std::vector<float> again = run(c, ch.rig.sk, 1);  // frame 0 of this call is a reset frame
+    CHECK(!first.empty() && bit_equal(first, again));
+}
+
+TEST(inertia_override_and_pause_flags_are_applied_per_frame) {
+    const Character ch = make_character(false);
+    MiyuraHost::RigRuntime a, b;
+    CHECK(a.Build(make_input(ch.rig.sk)).Ok() && b.Build(make_input(ch.rig.sk)).Ok());
+    auto move = [&](MiyuraHost::RigRuntime& rt, float override_, bool pause) {
+        std::vector<float> last;
+        for (int f = 0; f < 30; ++f) {
+            double* m = rt.InMatrices();
+            for (size_t i = 0; i < rt.SampleMap().size(); ++i) {
+                std::memcpy(m + i * 16, &ch.rig.sk.restMatrices[i * 16], sizeof(double) * 16);
+                m[i * 16 + 12] += 0.1 * f * f;  // speeding up: at constant speed the hair hangs the same whatever the inertia
+            }
+            MiyuraHost::FrameParams p;
+            p.frameIndex = f;
+            p.reset = f == 0;
+            p.linearInertiaOverride = override_;
+            p.pause = pause && f > 10;
+            CHECK(rt.Step(p).Ok());
+            last.assign(rt.OutQuats(), rt.OutQuats() + rt.OutputBones().size() * 4);
+        }
+        return last;
+    };
+    CHECK(!bit_equal(move(a, -1.0f, false), move(b, 0.0f, false)));
+    MiyuraHost::RigRuntime c, d;
+    CHECK(c.Build(make_input(ch.rig.sk)).Ok() && d.Build(make_input(ch.rig.sk)).Ok());
+    CHECK(!bit_equal(move(c, -1.0f, false), move(d, -1.0f, true)));
+}
+
+TEST(schema_v1_documents_are_refused_with_the_library_message) {
+    const Character ch = make_character(false);
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    in.presetsJson = "{\"schema_version\": 1, \"presets\": []}";
+    MiyuraHost::RigRuntime rt;
+    const MiyuraHost::Failure f = rt.Build(in);
+    CHECK(!f.Ok());
+    CHECK_EQ(f.status, MIYURA_RIG_ERR_UNSUPPORTED_VERSION);
+    CHECK(f.message.find(MIYURA_RIG_SCHEMA_V1_MESSAGE) != std::string::npos);
+    CHECK(!rt.Valid());
+
+    in = make_input(ch.rig.sk);
+    in.assetText = "{\"schema\": \"miyura.asset/1\", \"bones\": []}";
+    in.assetBones = {"hips"};
+    const MiyuraHost::Failure g = rt.Build(in);
+    CHECK_EQ(g.status, MIYURA_RIG_ERR_UNSUPPORTED_VERSION);
+}
+
+TEST(fabric_tier_documents_and_chain_overrides_are_honoured) {
+    const Character ch = make_character();
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    in.chainOverrides.push_back({"twintail_R_00", "short_hair", 0});
+    MiyuraHost::RigRuntime rt;
+    MiyuraHost::BuildReport rep;
+    CHECK(rt.Build(in, &rep).Ok());
+    bool found = false;
+    for (const MiyuraHost::ChainSummary& c : rep.chainList)
+        if (c.root == "twintail_R_00") found = true;
+    CHECK(found);
+    in.chainOverrides.push_back({"twintail_L_00", "no_such_preset", -1});
+    CHECK(!rt.Build(in).Ok());
+    // manual roots / removed roots / ground
+    in = make_input(ch.rig.sk);
+    in.manualRemoveRoots = {"twintail_L_00"};
+    in.ground = true;
+    in.groundHeight = 0.0;
+    MiyuraHost::BuildReport rep2;
+    CHECK(rt.Build(in, &rep2).Ok());
+    CHECK(rep2.chains < rep.chains || rep2.chainNodes < rep.chainNodes);
+    // a removed root stays removed when a chain override also names a preset for it
+    in.chainOverrides.push_back({"twintail_L_00", "short_hair", -1});
+    MiyuraHost::BuildReport rep3;
+    CHECK(rt.Build(in, &rep3).Ok());
+    CHECK_EQ(rep3.chains, rep2.chains);
+    CHECK_EQ(rep3.chainNodes, rep2.chainNodes);
+}
+
+TEST(asset_mode_maps_document_bones_to_the_host_skeleton) {
+    const Character ch = make_character(false);
+    // compact v2 document (Unreal convention): the hair columns only, skeleton pruned to hips, head and the chains
+    std::string doc =
+        "{\"schema\": \"miyura.asset/2\", \"name\": \"ue\", "
+        "\"host_convention\": {\"matrix_order\": \"column_major\", \"element_type\": \"float64\", \"quat_order\": \"xyzw\", "
+        "\"bone_axis\": \"+x\", \"output_rotation_ref\": \"parent_pose\", \"axis_map\": [1,0,0,0,-1,0,0,0,1], \"unit_scale\": 0.01},\n"
+        "\"world_up\": [0, 0, 1],\n\"chains\": [\n";
+    doc += "{\"root_bone\": \"twintail_R_00\", \"preset\": \"long_hair\"},\n{\"root_bone\": \"twintail_L_00\", \"preset\": \"long_hair\"}\n],\n\"bones\": [\n";
+    std::vector<std::string> names;
+    std::vector<int> keep;
+    for (size_t i = 0; i < ch.rig.sk.Count(); ++i) {
+        const std::string& n = ch.rig.sk.names[i];
+        if (n == "hips" || n == "head" || n.rfind("twintail_", 0) == 0) keep.push_back(static_cast<int>(i));
+    }
+    // asset order differs from the host order: put the L column first
+    std::vector<int> order;
+    for (int i : keep) if (ch.rig.sk.names[static_cast<size_t>(i)].rfind("twintail_L", 0) == 0) order.push_back(i);
+    for (int i : keep) if (ch.rig.sk.names[static_cast<size_t>(i)].rfind("twintail_L", 0) != 0) order.push_back(i);
+    // parents must precede children in the document: hips, head first
+    std::vector<int> docOrder;
+    for (int i : keep) if (ch.rig.sk.names[static_cast<size_t>(i)] == "hips" || ch.rig.sk.names[static_cast<size_t>(i)] == "head") docOrder.push_back(i);
+    for (int i : order) if (ch.rig.sk.names[static_cast<size_t>(i)] != "hips" && ch.rig.sk.names[static_cast<size_t>(i)] != "head") docOrder.push_back(i);
+    for (size_t k = 0; k < docOrder.size(); ++k) {
+        const size_t i = static_cast<size_t>(docOrder[k]);
+        const int32_t p = ch.rig.sk.parents[i];
+        // the parent of "head" in the host is "neck": the pruned document hangs it under hips
+        std::string parent = "null";
+        if (ch.rig.sk.names[i] == "head") parent = "\"hips\"";
+        else if (p >= 0) parent = "\"" + ch.rig.sk.names[static_cast<size_t>(p)] + "\"";
+        char line[512];
+        std::snprintf(line, sizeof line, "{\"name\": \"%s\", \"parent\": %s, \"head\": [%g, %g, %g], \"tail\": [%g, %g, %g]}%s\n",
+                      ch.rig.sk.names[i].c_str(), parent.c_str(), ch.rig.sk.heads[i * 3], ch.rig.sk.heads[i * 3 + 1], ch.rig.sk.heads[i * 3 + 2],
+                      ch.rig.sk.tails[i * 3], ch.rig.sk.tails[i * 3 + 1], ch.rig.sk.tails[i * 3 + 2], k + 1 < docOrder.size() ? "," : "");
+        doc += line;
+        names.push_back(ch.rig.sk.names[i]);
+    }
+    doc += "]}\n";
+
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    in.assetText = doc;
+    in.assetBones = names;
+    MiyuraHost::RigRuntime rt;
+    MiyuraHost::BuildReport rep;
+    const MiyuraHost::Failure f = rt.Build(in, &rep);
+    CHECK(f.Ok());
+    if (!f.Ok()) {
+        std::printf("  asset build: %s\n", f.Describe().c_str());
+        return;
+    }
+    CHECK(rep.assetMode);
+    CHECK_EQ(rt.SampleMap().size(), names.size());
+    for (size_t i = 0; i < names.size(); ++i) CHECK(ch.rig.sk.names[static_cast<size_t>(rt.SampleMap()[i])] == names[i]);
+    CHECK(rep.chains == 2u);
+    const std::vector<float> q = run(rt, ch.rig.sk, 30);
+    CHECK(!q.empty());
+    for (size_t k = 0; k < q.size() / 4; ++k) {
+        const float* r = &q[k * 4];
+        const float n = r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3];
+        CHECK(n > 0.999f && n < 1.001f);
+    }
+
+    // a document bone the skeleton does not have is reported by name
+    MiyuraHost::BuildInput bad = in;
+    bad.assetBones.back() = "no_such_bone";
+    const MiyuraHost::Failure g = rt.Build(bad);
+    CHECK(!g.Ok());
+    CHECK_EQ(g.code, MIYURA_RIG_CODE_ASSET_BONE_NOT_FOUND);
+    CHECK(g.message.find("no_such_bone") != std::string::npos);
+    CHECK(!rt.Valid());
+    // and an empty bone list is refused too
+    bad = in;
+    bad.assetBones.clear();
+    CHECK_EQ(rt.Build(bad).code, MIYURA_RIG_CODE_ASSET_BONE_NOT_FOUND);
+}
+
+TEST(ground_holds_the_skirt_up) {
+    // The lowest skirt bones the solver places hang at 65 cm, the end bones below them, which only follow their parent, at 56. A
+    // ground at 70 cm holds every placed bone on the plane; an end bone may still point below it, the cloth folds there.
+    const Character ch = make_character();
+    struct Low {
+        double placed = 1e9, ends = 1e9;
+    };
+    auto lowest = [&](MiyuraHost::RigRuntime& rt, const std::vector<float>& rows) {
+        const std::vector<double> pos = head_after(ch.rig.sk, rt, rows, 39, true);
+        const std::vector<int32_t> host = rt.OutputHostBones();
+        Low low;
+        for (size_t b = 0; b < ch.rig.sk.Count(); ++b) {
+            if (ch.rig.sk.names[b].rfind("skirt_", 0) != 0) continue;
+            const auto row = std::find(host.begin(), host.end(), static_cast<int32_t>(b));
+            double& m = row != host.end() && rt.IsSheetRow(static_cast<int32_t>(row - host.begin())) ? low.placed : low.ends;
+            m = std::min(m, pos[b * 3 + 2]);
+        }
+        return low;
+    };
+    MiyuraHost::RigRuntime free_rt;
+    CHECK(free_rt.Build(make_input(ch.rig.sk)).Ok());
+    const Low free_low = lowest(free_rt, run(free_rt, ch.rig.sk, 40));
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    in.ground = true;
+    in.groundHeight = 70.0;
+    in.groundMargin = 1.2;
+    MiyuraHost::RigRuntime rt;
+    CHECK(rt.Build(in).Ok());
+    const Low low = lowest(rt, run(rt, ch.rig.sk, 40));
+    std::printf("  lowest skirt bone at frame 39, placed / end: free %.2f / %.2f cm, ground at 70 cm -> %.2f / %.2f cm\n", free_low.placed,
+                free_low.ends, low.placed, low.ends);
+    CHECK(free_low.placed < 66.0 && free_low.ends < 60.0);
+    CHECK(low.placed > 70.0 + 1.2 + 0.8 - 0.05);  // the ground margin plus the cloth thickness of the skirt preset
+    CHECK(low.ends > 60.0);                       // 63.3
+}
+
+TEST(asset_v3_export_and_reload_are_bit_identical) {
+    const Character ch = make_character();
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    MiyuraHost::RigRuntime rt;
+    MiyuraHost::BuildReport rep;
+    CHECK(rt.Build(in, &rep).Ok());
+    // session identity: profile 3, reference mode, the three digests
+    CHECK_EQ(rep.profileVersion, 3u);
+    CHECK_EQ(rep.runMode, 0u);
+    for (const std::string& d : rep.digests) CHECK_EQ(d.size(), static_cast<size_t>(64));
+    CHECK(MiyuraHost::ReportLines(rep)[1].rfind("identity profile=3 run_mode=0 extensions=", 0) == 0);
+    const std::vector<float> ref = run(rt, ch.rig.sk, 40, 0.8);
+    CHECK(!ref.empty());
+    const uint32_t forms[3] = {0u, MIYURA_RIG_ASSET_EXPORT_FULL, MIYURA_RIG_ASSET_EXPORT_HEX_F32};
+    std::string compact;
+    for (uint32_t flags : forms) {
+        std::string text;
+        const MiyuraHost::Failure ef = rt.ExportAsset(text, flags);
+        CHECK(ef.Ok());
+        if (!ef.Ok()) {
+            std::printf("  export %u: %s\n", flags, ef.Describe().c_str());
+            continue;
+        }
+        CHECK(text.find("\"miyura.asset/3\"") != std::string::npos);
+        CHECK_EQ(MiyuraHost::AssetSchemaVersion(text), 3u);
+        CHECK((text.find("\"model\"") != std::string::npos) == (flags == MIYURA_RIG_ASSET_EXPORT_FULL));
+        if (flags == 0u) compact = text;
+        MiyuraHost::BuildInput ai = make_input(ch.rig.sk);
+        ai.assetText = text;  // v3 needs no bone list: the rig binds by name
+        MiyuraHost::RigRuntime ra;
+        MiyuraHost::BuildReport ar;
+        const MiyuraHost::Failure lf = ra.Build(ai, &ar);
+        CHECK(lf.Ok());
+        if (!lf.Ok()) {
+            std::printf("  load %u: %s\n", flags, lf.Describe().c_str());
+            continue;
+        }
+        CHECK(ar.assetMode);
+        CHECK_EQ(ar.assetSchema, 3u);
+        CHECK_EQ(ar.assetForm, flags == MIYURA_RIG_ASSET_EXPORT_FULL ? 1u : 0u);
+        CHECK_EQ(ar.restWarnCount, 0u);
+        for (int k = 0; k < 3; ++k) CHECK(ar.digests[k] == rep.digests[k]);
+        CHECK(ar.extensions == rep.extensions);
+        CHECK(bit_equal(run(ra, ch.rig.sk, 40, 0.8), ref));
+        // a compact load is an editable pipeline build: it exports the same text again
+        std::string again;
+        if (flags == 0u) {
+            CHECK(ra.ExportAsset(again).Ok());
+            CHECK(again == compact);
+        }
+    }
+    // the full form runs its stored model: it can be exported in full form only
+    std::string full, dummy;
+    CHECK(rt.ExportAsset(full, MIYURA_RIG_ASSET_EXPORT_FULL).Ok());
+    MiyuraHost::BuildInput fi = make_input(ch.rig.sk);
+    fi.assetText = full;
+    MiyuraHost::RigRuntime rf;
+    CHECK(rf.Build(fi).Ok());
+    CHECK_EQ(rf.ExportAsset(dummy).status, MIYURA_RIG_ERR_WRONG_STATE);
+    // a skeleton without one of the recipe's bones is refused by name
+    Character other = make_character();
+    for (std::string& n : other.rig.sk.names)
+        if (n == "head") n = "renamed_head";
+    MiyuraHost::BuildInput bi = make_input(other.rig.sk);
+    bi.assetText = compact;
+    MiyuraHost::RigRuntime rb;
+    const MiyuraHost::Failure bf = rb.Build(bi);
+    CHECK_EQ(bf.code, MIYURA_RIG_CODE_ASSET_BONE_NOT_FOUND);
+    CHECK(!rb.Valid());
+    // nothing built: export refuses
+    MiyuraHost::RigRuntime empty;
+    CHECK(!empty.ExportAsset(dummy).Ok());
+}
+
+TEST(r4_declarations_reach_the_build) {
+    const Character ch = make_character();
+    MiyuraHost::RigRuntime base;
+    MiyuraHost::BuildReport br;
+    CHECK(base.Build(make_input(ch.rig.sk), &br).Ok());
+    const std::vector<MiyuraRigDiagCollider> baseCols = base.DiagColliders();
+    CHECK(!br.extensions.empty());  // X2 / X5 default on for new projects
+
+    // extension modes off: no extension in the session
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    for (const MiyuraHost::ExtensionDescriptor& d : MiyuraHost::LibraryExtensions()) in.extensionModes.push_back({d.id, MIYURA_RIG_EXT_MODE_OFF});
+    MiyuraHost::RigRuntime off;
+    MiyuraHost::BuildReport orep;
+    CHECK(off.Build(in, &orep).Ok());
+    CHECK(orep.extensions.empty());
+    CHECK(MiyuraHost::ReportLines(orep)[1].find("extensions=none") != std::string::npos);
+
+    // nominal frame interval is a build input (X5 fade frames are topology): another T digest
+    in = make_input(ch.rig.sk);
+    in.nominalFrameDt = 1.0f / 60.0f;
+    MiyuraHost::RigRuntime dt;
+    MiyuraHost::BuildReport drep;
+    CHECK(dt.Build(in, &drep).Ok());
+    CHECK(drep.digests[0] != br.digests[0]);
+
+    // native colliders: a sphere on the head, a world floor plane; a missing bone is listed, not an error
+    in = make_input(ch.rig.sk);
+    MiyuraHost::ColliderSpec sphere;
+    sphere.bone = "head";
+    sphere.kind = MiyuraHost::kColliderSphere;
+    sphere.radii[0] = 9.0;
+    MiyuraHost::ColliderSpec plane;
+    plane.kind = MiyuraHost::kColliderPlane;
+    plane.p0[2] = 1.0;
+    plane.p1[2] = 1.0;
+    MiyuraHost::ColliderSpec lost = sphere;
+    lost.bone = "no_such_bone";
+    in.colliders = {sphere, plane, lost};
+    MiyuraHost::RigRuntime nat;
+    MiyuraHost::BuildReport nrep;
+    const MiyuraHost::Failure nf = nat.Build(in, &nrep);
+    CHECK(nf.Ok());
+    if (!nf.Ok()) std::printf("  native colliders: %s\n", nf.Describe().c_str());
+    uint32_t host = 0, world = 0;
+    for (const MiyuraRigDiagCollider& c : nat.DiagColliders()) {
+        host += c.source_kind == MIYURA_RIG_COLLIDER_SOURCE_HOST ? 1u : 0u;
+        world += c.source_kind == MIYURA_RIG_COLLIDER_SOURCE_WORLD ? 1u : 0u;
+    }
+    CHECK_EQ(host, 1u);
+    CHECK_EQ(world, 1u);
+    CHECK(nrep.ignored.size() == 1u && nrep.ignored[0] == "collider bone no_such_bone");
+    CHECK(MiyuraHost::ReportLines(nrep).back() == "ignored collider bone no_such_bone");
+
+    // collider override: disable one fitted collider, read it back
+    if (!baseCols.empty()) {
+        const MiyuraRigDiagCollider& c0 = baseCols[0];
+        in = make_input(ch.rig.sk);
+        MiyuraHost::ColliderOverrideSpec o;
+        o.boneA = ch.rig.sk.names[static_cast<size_t>(c0.bone_a)];
+        o.boneB = c0.bone_b >= 0 ? ch.rig.sk.names[static_cast<size_t>(c0.bone_b)] : std::string();
+        o.zoneMask = c0.zone_layer_mask;
+        o.flags = MIYURA_RIG_COLLIDER_OVERRIDE_DISABLE;
+        in.colliderOverrides = {o};
+        MiyuraHost::RigRuntime ov;
+        CHECK(ov.Build(in).Ok());
+        CHECK_EQ(ov.DiagColliders().size() + 1u, baseCols.size());
+        const std::vector<MiyuraRigColliderOverride> back = ov.ColliderOverrides();
+        CHECK(back.size() == 1u && (back[0].flags & MIYURA_RIG_COLLIDER_OVERRIDE_DISABLE));
+    }
+
+    // chain filter, reference bone and an X2 declaration by root name
+    in = make_input(ch.rig.sk);
+    in.chainFilters = {{"twintail_R_00", MIYURA_RIG_CHAIN_FILTER_LAYER_MASK, 1u, 0u}, {"gone_root", 0u, 0u, 0u}};
+    in.x2Links = {{"twintail_R_00", "twintail_L_00", 1u, 2u, 1.0f, 1.1f}};
+    MiyuraHost::RigRuntime dec;
+    MiyuraHost::BuildReport dr;
+    const MiyuraHost::Failure df = dec.Build(in, &dr);
+    if (!df.Ok()) std::printf("  declarations: %s\n", df.Describe().c_str());
+    CHECK(df.Ok());
+    CHECK(dr.ignored.size() == 1u && dr.ignored[0] == "chain filter gone_root");
+    bool filtered = false;
+    for (const MiyuraRigChainBuildInfo& bi : dec.ChainBuildInfos())
+        if (dec.ChainRoot(bi.chain) == "twintail_R_00") filtered = bi.effective_layer_mask == 1u;
+    CHECK(filtered);
+    bool declared = false;
+    for (const MiyuraRigX2EffectiveLink& l : dec.X2EffectiveLinks())
+        declared |= l.source == MIYURA_RIG_X2_SOURCE_DECLARED && dec.ChainRoot(l.link.chain_a).rfind("twintail_", 0) == 0;
+    CHECK(declared);
+    const std::vector<std::string> status = dec.ChainStatusLines();
+    CHECK(!status.empty());
+    bool skirt = false, hair = false;
+    for (const std::string& l : status) {
+        skirt |= l.find("root=skirt_0_00 requested=skirt/closed_ring") != std::string::npos;
+        hair |= l.find("root=twintail_R_00 requested=") != std::string::npos && l.find("zones=0x1 ") != std::string::npos;
+    }
+    if (!skirt || !hair) for (const std::string& l : status) std::printf("  %s\n", l.c_str());
+    CHECK(skirt);
+    CHECK(hair);
+    const std::string rep = dec.BuildReportJson();
+    CHECK(rep.rfind("{\"format\":\"miyura.report/1\"", 0) == 0);
+    CHECK(rep.find("\"x2_links\"") != std::string::npos);
+    // a reference bone needs a preset with x5.blend_weight > 0: refused, with the preset field in the message
+    MiyuraHost::BuildInput rin = make_input(ch.rig.sk);
+    rin.referenceBones = {{"twintail_L_00", "head"}, {"gone_root", "head"}};
+    MiyuraHost::RigRuntime rr;
+    const MiyuraHost::Failure rf = rr.Build(rin);
+    CHECK(!rf.Ok());
+    CHECK(rf.message.find("blend_weight") != std::string::npos);
+    if (rf.message.find("blend_weight") == std::string::npos) std::printf("  reference refusal: %s\n", rf.Describe().c_str());
+    // suggestions: reference bones as host bones
+    const std::vector<int32_t> refs = dec.SuggestedReferenceBones();
+    CHECK(!refs.empty());
+    bool head = false;
+    for (int32_t b : refs) head |= b == ch.head;
+    CHECK(head);
+}
+
+TEST(hot_update_warmup_state_and_stats) {
+    const Character ch = make_character();
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    MiyuraHost::RigRuntime a, b;
+    CHECK(a.Build(in).Ok());
+    CHECK(b.Build(in).Ok());
+    const std::vector<float> qa = run(a, ch.rig.sk, 20, 0.5);
+    // hot update: a stiffer long_hair preset, same session
+    const std::vector<float> qb0 = run(b, ch.rig.sk, 20, 0.5);
+    CHECK(bit_equal(qa, qb0));
+    std::string doc = in.presetsJson;
+    // every "stiffness_rate" of the document doubled is a parameter-only change
+    size_t pos = 0;
+    int changed = 0;
+    while ((pos = doc.find("\"stiffness_rate\":", pos)) != std::string::npos) {
+        pos += std::strlen("\"stiffness_rate\":");
+        while (doc[pos] == ' ') ++pos;
+        size_t end = pos;
+        while (end < doc.size() && (std::isdigit(static_cast<unsigned char>(doc[end])) || doc[end] == '.')) ++end;
+        const double v = std::atof(doc.substr(pos, end - pos).c_str());
+        const std::string nv = std::to_string(v * 2.0);
+        doc.replace(pos, end - pos, nv);
+        pos += nv.size();
+        ++changed;
+    }
+    CHECK(changed > 0);
+    const MiyuraHost::Failure uf = b.UpdatePresets(doc);
+    if (!uf.Ok()) std::printf("  update: %s\n", uf.Describe().c_str());
+    CHECK(uf.Ok());
+    CHECK(b.Valid());
+    const std::vector<float> qa2 = run(a, ch.rig.sk, 20, 0.5), qb2 = run(b, ch.rig.sk, 20, 0.5);
+    CHECK(!bit_equal(qa2, qb2));
+
+    // stats of the last step; residuals only when the step asks for them
+    MiyuraHost::FrameStatsRecord fs;
+    CHECK(a.ReadFrameStats(0u, -1, fs));
+    CHECK(fs.total_steps_completed > 0u);
+    CHECK_EQ(fs.residual_mask, 0u);
+    {
+        // residual diagnostics do not change the simulation
+        MiyuraHost::RigRuntime r1, r2;
+        CHECK(r1.Build(in).Ok());
+        CHECK(r2.Build(in).Ok());
+        std::vector<float> o1, o2;
+        for (int f = 0; f < 30; ++f) {
+            for (MiyuraHost::RigRuntime* rt : {&r1, &r2}) {
+                double* m = rt->InMatrices();
+                for (size_t i = 0; i < rt->SampleMap().size(); ++i) {
+                    std::memcpy(m + i * 16, &ch.rig.sk.restMatrices[static_cast<size_t>(rt->SampleMap()[i]) * 16], sizeof(double) * 16);
+                    m[i * 16 + 12] += 0.5 * f;
+                }
+                MiyuraHost::FrameParams p;
+                p.frameIndex = f;
+                p.diagResiduals = rt == &r2 && f >= 10;
+                CHECK(rt->Step(p).Ok());
+                std::vector<float>& o = rt == &r1 ? o1 : o2;
+                o.insert(o.end(), rt->OutQuats(), rt->OutQuats() + rt->OutputBones().size() * 4);
+            }
+        }
+        MiyuraHost::FrameStatsRecord s2;
+        CHECK(r2.ReadFrameStats(0u, -1, s2));
+        CHECK(s2.residual_mask != 0u);
+        CHECK(bit_equal(o1, o2));
+    }
+    MiyuraHost::ExtensionStatsRecord es;
+    CHECK(a.ReadExtensionStats(5u, -1, es));  // X5 runs by default
+    // node positions of a hair chain (host units)
+    float xyz[3 * 16];
+    uint32_t nodes = 0;
+    for (uint32_t c = 0; c < 64 && nodes == 0; ++c)
+        if (a.ChainRoot(c) == "twintail_R_00") nodes = a.ChainNodes(c, xyz, 16);
+    CHECK(nodes >= 2u);
+    CHECK(xyz[2] > 150.0f && xyz[2] < 180.0f);
+
+    // state snapshot: save, run on, restore, run again: the same frames
+    std::vector<uint8_t> snap;
+    CHECK(a.SaveState(snap).Ok());
+    CHECK(!snap.empty());
+    auto step_from = [&](MiyuraHost::RigRuntime& rt, int f0) {
+        std::vector<float> out;
+        for (int f = f0; f < f0 + 10; ++f) {
+            double* m = rt.InMatrices();
+            for (size_t i = 0; i < rt.SampleMap().size(); ++i) {
+                std::memcpy(m + i * 16, &ch.rig.sk.restMatrices[static_cast<size_t>(rt.SampleMap()[i]) * 16], sizeof(double) * 16);
+                m[i * 16 + 12] += 0.5 * f + 3.0 * std::sin(0.8 * f);  // speeds up and slows down
+            }
+            MiyuraHost::FrameParams p;
+            p.frameIndex = f;
+            CHECK(rt.Step(p).Ok());
+            out.insert(out.end(), rt.OutQuats(), rt.OutQuats() + rt.OutputBones().size() * 4);
+        }
+        return out;
+    };
+    const std::vector<float> first = step_from(a, 40);
+    CHECK(a.LoadState(snap).Ok());
+    CHECK(bit_equal(step_from(a, 40), first));
+    std::vector<uint8_t> bad = snap;
+    bad[0] ^= 0xFFu;
+    CHECK(!a.LoadState(bad).Ok());
+
+    // a state restored into another session of the same build (perturbed by a warm-up) continues like the saving one
+    {
+        MiyuraHost::RigRuntime c, d;
+        CHECK(c.Build(in).Ok());
+        CHECK(d.Build(in).Ok());
+        run(c, ch.rig.sk, 39, 0.5);
+        run(d, ch.rig.sk, 38, 0.5);
+        CHECK(d.Warmup(20).Ok());
+        step_from(d, 38);  // the perturbed session steps on (frames 38..47), as an animation node would
+        std::vector<uint8_t> sc;
+        CHECK(c.SaveState(sc).Ok());
+        CHECK(d.LoadState(sc).Ok());
+        const std::vector<float> fc = step_from(c, 39), fd = step_from(d, 39);
+        CHECK(bit_equal(fc, fd));
+    }
+    // immediate warm-up moves the state without a frame
+    CHECK(a.LoadState(snap).Ok());
+    CHECK(a.Warmup(30).Ok());
+    CHECK(!bit_equal(step_from(a, 40), first));
+    CHECK(!a.Warmup(1000000).Ok());
+}
+
+TEST(presets_only_changes_are_told_apart) {
+    const Character ch = make_character();
+    const MiyuraHost::BuildInput a = make_input(ch.rig.sk);
+    MiyuraHost::BuildInput b = a;
+    CHECK(MiyuraHost::SameBuildExceptPresets(a, b));
+    b.presetsJson += " ";
+    CHECK(MiyuraHost::SameBuildExceptPresets(a, b));
+    b.ground = true;
+    CHECK(!MiyuraHost::SameBuildExceptPresets(a, b));
+    b = a;
+    b.x2Links.push_back({"twintail_R_00", "twintail_L_00", 1u, 1u, 1.0f, 1.1f});
+    CHECK(!MiyuraHost::SameBuildExceptPresets(a, b));
+    b = a;
+    b.colliders.emplace_back();
+    CHECK(!MiyuraHost::SameBuildExceptPresets(a, b));
+    b = a;
+    b.extensionModes.push_back({2u, MIYURA_RIG_EXT_MODE_OFF});
+    CHECK(!MiyuraHost::SameBuildExceptPresets(a, b));
+    b = a;
+    b.nominalFrameDt = 0.02f;
+    CHECK(!MiyuraHost::SameBuildExceptPresets(a, b));
+}
+
+TEST(migration_of_011_documents) {
+    // 0.1.1 presets: one v1 preset (per-step values) becomes a v2 preset that loads
+    const std::string v1 =
+        R"({"schema_version":1,"presets":[{"name":"long_hair","chain":{"gravity":0.002725,"stiffness":0.05,"air_resistance":0.9,)"
+        R"("wind_coeff":0.4,"move_cancel":0.0,"collision_mode":2},"nodes":{"collision_radius":0.02},"wind":{"seed":1,"frequency":0.1,)"
+        R"("amplitude":0.001,"sync":0.5}}]})";
+    const MiyuraHost::Migration m = MiyuraHost::MigrateDocument(v1, false);
+    CHECK(m.failure.Ok());
+    CHECK(m.text.find(R"("schema_version":2)") != std::string::npos);
+    CHECK(m.report.find(R"("field":"wind","status":"not_preserved")") != std::string::npos);
+    const Character ch = make_character(false);
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    in.presetsJson = m.text;
+    MiyuraHost::RigRuntime rt;
+    CHECK(rt.Build(in).Ok());
+    // a v2 document is not migrated
+    CHECK_EQ(MiyuraHost::MigrateDocument(in.rulesJson, true).failure.status, MIYURA_RIG_ERR_UNSUPPORTED_VERSION);
+    // a v1 asset without a binding is refused with a report naming every chain
+    const std::string asset = R"({"schema":"miyura.asset/1","metadata":{"created_abi":{"major":1,"minor":1},"profile_version":1,)"
+                              R"("extensions":[],"migration_history":[]},"bone_table":[],"model":{"chains":[{"gravity":0.002725}]}})";
+    MiyuraHost::RigRuntime mr;
+    const MiyuraHost::Migration a = mr.MigrateAsset(make_input(ch.rig.sk), asset);
+    CHECK_EQ(a.failure.code, MIYURA_RIG_CODE_ASSET_NO_BINDING);
+    CHECK(a.text.empty());
+    CHECK(a.report.find(R"("status":"not_preserved")") != std::string::npos);
+    CHECK(!mr.Valid());
+}
+
+TEST(library_version_probe) {
+    MiyuraRigVersionInfo v;
+    std::memset(&v, 0, sizeof v);
+    v.struct_size = sizeof v;
+    CHECK_EQ(miyura_rig_query_version(&v), MIYURA_RIG_OK);
+    CHECK(MiyuraHost::LibraryMeetsHeader(v));
+    MiyuraRigVersionInfo old = v;
+    old.abi_minor = 0;
+    CHECK(!MiyuraHost::LibraryMeetsHeader(old));
+    old = v;
+    old.patch = MIYURA_RIG_PATCH - 1u;
+    CHECK(!MiyuraHost::LibraryMeetsHeader(old));
+    old = v;
+    old.core_abi_minor = 0;
+    CHECK(!MiyuraHost::LibraryMeetsHeader(old));
+    old = v;
+    old.core_abi_major = 1;  // a 1.x core under a 2.x rig is refused even with a high minor
+    old.core_abi_minor = 9;
+    CHECK(!MiyuraHost::LibraryMeetsHeader(old));
+    old = v;
+    old.abi_minor = MIYURA_RIG_ABI_MINOR + 1u;
+    old.patch = 0;
+    CHECK(MiyuraHost::LibraryMeetsHeader(old));
+    CHECK(MiyuraHost::VersionText(v).rfind("Rig ABI 2.", 0) == 0);
+    CHECK_EQ(MiyuraHost::AssetSchemaVersion("{\"schema\":\"miyura.asset/1\"}"), 1u);
+    CHECK_EQ(MiyuraHost::AssetSchemaVersion("not json"), 0u);
+}
+
+TEST(hot_path_performs_no_heap_allocation) {
+    const Character ch = make_character();
+    MiyuraHost::BuildInput in = make_input(ch.rig.sk);
+    in.ground = true;
+    MiyuraHost::RigRuntime rt;
+    CHECK(rt.Build(in).Ok());
+    // first steps outside the scope (lazy library state), then count
+    run(rt, ch.rig.sk, 3);
+    MiyuraHost::FrameParams p;
+    size_t allocations = 0;
+    {
+        AllocScope scope;
+        for (int f = 0; f < 120; ++f) {
+            p.frameIndex = 10 + f;
+            p.simTimeSeconds = (10 + f) / 60.0;
+            p.reset = f == 60;
+            p.pause = f % 41 == 40;
+            p.linearInertiaOverride = f % 7 == 0 ? 0.5f : -1.0f;
+            p.wind[1] = f % 2 ? 4.0f : 0.0f;
+            p.gustAmplitude = f % 3 ? 2.0f : 0.0f;
+            rt.InMatrices()[12] += 0.05;
+            if (!rt.Step(p).Ok()) {
+                CHECK(false);
+                break;
+            }
+            // the per-frame reads a host may do (statistics, node positions for debug drawing) and the warm-up
+            MiyuraHost::FrameStatsRecord fs;
+            MiyuraHost::ExtensionStatsRecord es;
+            float xyz[3 * 32];
+            CHECK(rt.ReadFrameStats(0u, -1, fs));
+            rt.ReadExtensionStats(5u, -1, es);
+            rt.ChainNodes(0u, xyz, 32u);
+            if (f == 90) CHECK(rt.Warmup(10).Ok());
+        }
+        allocations = scope.count();
+    }
+    CHECK_EQ(allocations, static_cast<size_t>(0));
+    // a failing step (non-finite input) is reported and writes nothing
+    rt.InMatrices()[12] = std::nan("");
+    const MiyuraHost::Failure f = rt.Step(p);
+    CHECK(!f.Ok());
+    CHECK(!rt.Step(p).Ok());
+}
+
+int main(int argc, char** argv) { return tfw::run_all(argc, argv); }

@@ -43,9 +43,14 @@ T = int(mp.floor(two_over_pi * mp.mpf(2) ** 448))
 limbs = [(T >> (64 * (6 - i))) & ((1 << 64) - 1) for i in range(7)]
 print('// 2/pi bits 1..448 (MSB first)')
 print(', '.join('0x%016xULL' % l for l in limbs))
-for name, v in (('pi', mp.pi), ('pi/2', mp.pi / 2), ('pi/4', mp.pi / 4)):
+for name, v in (('pi', mp.pi), ('pi/2', mp.pi / 2), ('pi/4', mp.pi / 4), ('ln2', mp.log(2)), ('1/ln2', 1 / mp.log(2))):
     hi, lo = dd(v)
     print(name, 'dd =', hexd(hi), hexd(lo))
+# Verify exp_f32 overflow/underflow thresholds
+ovf_max_finite = mp.log(mp.mpf(2) ** 128 - mp.mpf(2) ** 103)
+unf_min_sub = mp.log(mp.mpf(2) ** -150)
+print('exp_ovf_boundary =', hex(f32_bits(ovf_max_finite)), float(ovf_max_finite))
+print('exp_unf_boundary =', hex(f32_bits(unf_min_sub)), float(unf_min_sub))
 for name, v, want in (('pi', mp.pi, 0x40490fdb), ('pi/2', mp.pi / 2, 0x3fc90fdb),
                       ('pi/4', mp.pi / 4, 0x3f490fdb), ('3pi/4', 3 * mp.pi / 4, 0x4016cbe4),
                       ('pi/180', mp.pi / 180, 0x3c8efa35), ('180/pi', 180 / mp.pi, 0x42652ee1),

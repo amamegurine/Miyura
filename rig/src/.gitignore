@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 amamegurine
+# SPDX-License-Identifier: MPL-2.0
+# rig/src/build is a source layer, not a build output directory.
+!build/

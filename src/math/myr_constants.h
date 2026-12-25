@@ -42,7 +42,7 @@ inline constexpr float EPS_ORTHO = 0x1.a36e2ep-14f;  // 0x38d1b717  (1e-4)
 inline constexpr float EPS_NORM  = 0x1.a36e2ep-14f;  // 0x38d1b717  (1e-4)
 inline constexpr float L_SHORT   = 0x1.47ae14p-7f;   // 0x3c23d70a  (0.01)
 inline constexpr float TAU_MIN   = 0x1.4484cp-100f;  // 0x0da24260  (1e-30)
-// 无量纲判据阈值 ε_par（与 EPS_GEOM 位模式相同、量纲不同；只用于）
+// 无量纲判据阈值 ε_par（与 EPS_GEOM 位模式相同、量纲不同；只用于平行判据）
 inline constexpr float EPS_PAR   = 0x1.0c6f7ap-20f;  // 0x358637bd  (1e-6)
 
 // 质量权重下界（与 EPS_GEOM 同一位模式 0x358637bd）

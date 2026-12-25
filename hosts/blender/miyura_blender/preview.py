@@ -1,97 +1,185 @@
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: GPL-3.0-or-later
-import time,bpy,numpy as np
-from . import bridge as b,sampling as sp
-_S,_g,_z,_RQ,_hp,_og,_pc={},getattr,lambda k:np.empty(k,np.float32),"rotation_quaternion",lambda:bpy.app.handlers.frame_change_post,lambda n:bpy.data.objects.get(n),time.perf_counter
-_MT="RIGID_BODY JOINT RIGID_GRP_EMPTY JOINT_GRP_EMPTY NON_COLLISION_CONSTRAINT SPRING_CONSTRAINT SPRING_GOAL".split()
-_FM=set(sp._SM)-{"ARMATURE","SHRINKWRAP"}
-_ut=lambda a,r:(f:=_g(a,"update_tag",0)) and f(refresh=r)
-_pl=lambda:bool(_g(_g(_g(bpy,"context",0),"screen",0),"is_animation_playing",0))
-is_active,last_stats=(lambda:bool(_S.get("on"))),(lambda:_S.get("ls"))
-request_reset=lambda:_S.__setitem__("rst",True) if _S else None
-def _set(rs,x,k,v):rs.append((x,k,_g(x,k,False)));setattr(x,k,v)
-def _hd(o):
- try:return bool(o.hide_get())
- except Exception:return False
-def _up(s):
- try:
-  s["l"].session_update_params(s["c"][1],s["c"][0])
-  if s.pop("rebuild_needed",0):s["err"]=""
-  return True
- except b.RigError as e:
-  if e.status==15 or e.code==504:s["rebuild_needed"],s["err"]=True,"Rebuild needed";return False
-  raise
-def update_params(p=None):
- if not (s:=_S).get("on"):return False
- if p is not None:pb=sp.pbytes(p);s["l"].load_presets(s["c"][0],pb,len(pb))
- return _up(s)
-def apply_preset_switch(roots,pid,p):
- if not (s:=_S).get("on") or not (arm:=_og(s["a"])):return not s.get("on")
- l,c,bs,rs=s["l"],s["c"][0],arm.data.bones,set(roots)
- if (pi:=sp._pt(l,c).get(pid)) is None:return False
- for k,inf in enumerate(sp._chains(l,c)[1]):
-  if bs[inf.root].name in rs:l.set_chain_preset(c,k,pi)
- sp._fin(l,c,p,sp.DETECT==1);return _up(s)
-def fc_bags(a,ac=None):
- """F-curve collections of the armature's action: Blender 4.4+ layered channelbags of the bound slot, else the legacy list."""
- ad=_g(a,"animation_data",0);ac=ac or (ad and ad.action)
- if ac is None:return []
- sh=_g(_g(ad,"action_slot",0),"handle",None)
- return [c.fcurves for l in _g(ac,"layers",()) for t in _g(l,"strips",()) for c in _g(t,"channelbags",()) if sh is None or _g(c,"slot_handle",sh)==sh if _g(c,"fcurves",None) is not None] or ([ac.fcurves] if _g(ac,"fcurves",None) is not None else [])
-_fcs=lambda a:[f for c in fc_bags(a) for f in c]
-def _on_frame(sc,dg=None):
- if not (s:=_S).get("on") or s.get("in") or not (p:=_g(sc,"miyura",0)):return
- if not (arm:=_og(s["a"])):stop_preview();return
- s["in"]=1
- try:
-  ea=arm.evaluated_get(dg) if dg and _g(arm,"evaluated_get",0) else arm
-  fn,ss,m,w,mp,wp,fi,fip,oqp,st,stp,er,erp,pq,pq2,oq2,ob,dt=s["k"]
-  sp.sample_pose_frame(ea,m);sp.read_arm_world(ea,w)
-  fi.f,fi.cff,E,l=4|2*p.wind_turb|bool(s.pop("rst",0)),int(bool(_g(p,"pause",0))),s["E"],s["l"]
-  E.get("dyn") and l.session_set_dynamic_colliders(ss,*sp.dyn(E),None,0)
-  if E.get("grab"):q=sp.grab(E,ea);l.session_set_grab_targets(ss,(b.Grab*len(q))(*q) if q else None,len(q))
-  fi.i,fi.dt,fi.ts,fi.bw,fi.w[:]=int(sc.frame_current),dt,p.time_scale,p.blend_weight,p.wind[:3]
-  t0=_pc()
-  for r in (0,1):
-   if not (rc:=fn(ss,mp,wp,fip,oqp,None,stp,erp)):break
-   if r or rc!=16 or not p.auto_reanchor:s["err"],s["ec"]=str(b.RigError(rc,er)),er.code;return
-   fi.f|=1
-  s["ms"]=(_pc()-t0)*1e3;s["err"],s["ls"],pb="",st,arm.pose.bones
-  pb.foreach_get(_RQ,pq);pq2[ob]=oq2;pb.foreach_set(_RQ,pq);_ut(arm,{"DATA"})
-  if not _pl() and (f:=_g(dg,"update",0)):f()
- finally:s["in"]=0
-def start_preview(cb,p,*ex):
- stop_preview();arm=cb.object;l,c,ss,nb,no,ob,dt,cnt=sp.open_session(cb.scene,arm,p,True,*ex)
- pb,ol,rs,nh=arm.pose.bones,ob.tolist(),[],0;md=[(i,pb[i].rotation_mode) for i in ol];q0=_z(nb*4);pb.foreach_get(_RQ,q0)
- for i in ol:
-  pb[i].rotation_mode="QUATERNION"
-  if _g(p,"mute_cons",1):
-   for cn in pb[i].constraints:_set(rs,cn,"mute",True)
- wt={f'pose.bones["{pb[i].name}"].rotation_{k}' for i in ol for k in ("quaternion","euler","axis_angle")}
- for fc in _fcs(arm):
-  if fc.data_path in wt:_set(rs,fc,"mute",True)
- fp=_g(p,"fast_preview",0)
- for o in _g(cb.scene,"objects",()):
-  if _g(o,"mmd_type","") in _MT and not _g(o,"hide_viewport",1) and _hd(o):_set(rs,o,"hide_viewport",True);nh+=1
-  if fp and o.type!="ARMATURE":
-   for m in _g(o,"modifiers",()):
-    if m.type in _FM and m.show_viewport:_set(rs,m,"show_viewport",False)
- m,w,pq,oq=(_z(k) for k in (nb*16,16,nb*4,no*4));fi,st,er=(b.ns(x) for x in (b.FI2,b.FrameStats,b.RigErr));by,dtp=b.by,lambda a:a.ctypes.data
- _S.update(on=1,a=arm.name,l=l,c=(c,ss),md=md,rs=rs,nh=nh,q0=q0,k=(l.miyura_rig_session_step_online,ss,m,w,dtp(m),dtp(w),fi,by(fi),dtp(oq),st,by(st),er,by(er),pq,pq.reshape(-1,4),oq.reshape(-1,4),ob,dt),ms=0.0,ls=None,err="",counts=cnt,E=sp._ex(p))
- if _on_frame not in (hs:=_hp()):hs.append(_on_frame)
- return cnt
-def warmup(n):
- if not (s:=_S).get("on") or not (a:=_og(s["a"])):return False
- k=s["k"];sp.sample_pose_frame(a,k[2]);sp.read_arm_world(a,k[3]);s["l"].session_warmup(k[1],k[4],k[5],None,int(n));return True
+"""Realtime viewport preview: a frame_change_post handler steps the session once per frame and writes pose bone rotations,
+and the positions of cloth sheet bones."""
+import time
+
+import bpy
+import numpy as np
+
+from . import bridge as b, sampling as sp
+
+_S = {}
+RQ, LC = "rotation_quaternion", "location"
+_MMD_TYPES = ("RIGID_BODY", "JOINT", "RIGID_GRP_EMPTY", "JOINT_GRP_EMPTY", "NON_COLLISION_CONSTRAINT", "SPRING_CONSTRAINT", "SPRING_GOAL")
+
+
+def is_active():
+    return bool(_S.get("on"))
+
+
+def last_ms():
+    return _S.get("ms", 0.0)
+
+
+def last_error():
+    return _S.get("err", "")
+
+
+def connected_bones():
+    """Sheet bones of the running preview whose position Blender ignores (connected to their parent)."""
+    return _S.get("connected", 0)
+
+
+def request_reset():
+    if _S:
+        _S["reset"] = True
+
+
+def last_stats():
+    return _S.get("stats")
+
+
+def counts():
+    """(chains, sheets) of the running preview, or None."""
+    m = _S.get("model")
+    return (m.counts.chain_count, m.counts.sheet_count) if m is not None else None
+
+
+def warmup_now(steps):
+    """Immediate warm-up of the running preview from the current pose (A7); the next frame continues from the settled state."""
+    s = _S
+    if not s.get("sess"):
+        raise ValueError("预览未开启")
+    arm = bpy.data.objects.get(s["arm"])
+    sess = s["sess"]
+    sp.sample_pose(arm, sess.pose, sp.world_matrix(arm), sess.world)
+    sess.warmup(steps)
+    s["warmups"] = s.get("warmups", 0) + 1
+
+
+def save_state():
+    s = _S
+    if not s.get("sess"):
+        raise ValueError("预览未开启")
+    s["saved"], s["saved_frame"] = s["sess"].save_state(), s.get("frame")  # the frame the state belongs to
+    return len(s["saved"])
+
+
+def restore_state():
+    s = _S
+    if not s.get("sess") or not s.get("saved"):
+        raise ValueError("没有已保存的预览状态")
+    s["sess"].load_state(s["saved"])
+    # continuity is judged against the saved frame: playing on from the next frame continues without a reset
+    s["frame"] = s.get("saved_frame")
+
+
+def _remember(rs, obj, key, value):
+    rs.append((obj, key, getattr(obj, key, False)))
+    setattr(obj, key, value)
+
+
+def _step_frame(scene, depsgraph=None):
+    s, p = _S, getattr(scene, "miyura", None)
+    if not s.get("on") or s.get("busy") or p is None:
+        return
+    arm = bpy.data.objects.get(s["arm"])
+    if arm is None:
+        stop_preview()
+        return
+    s["busy"] = True
+    try:
+        sess, frame = s["sess"], int(scene.frame_current)
+        ev = arm.evaluated_get(depsgraph) if depsgraph is not None and hasattr(arm, "evaluated_get") else arm
+        # TODO: zero readback. A chain anchored on another chain's bone reads that bone as baked or as written by
+        # the previous preview frame; the bake samples through sampling.unbaked, the preview does not yet.
+        sp.sample_pose(ev, sess.pose, sp.world_matrix(ev), sess.world)
+        last = s.get("frame")
+        reset = s.pop("reset", False) or last is None or frame != last + 1 or frame in sp.cut_frames(p)
+        s["frame"] = frame
+        t0 = time.perf_counter()
+        try:
+            quat, loc = sess.step(sp.step_options(p, frame, s["dt"], reset, live=True), sess.world)
+        except b.RigError as e:
+            s["err"] = sp.read_error(e)
+            return
+        s["ms"], s["err"] = (time.perf_counter() - t0) * 1e3, ""
+        if getattr(p, "collect_stats", False):
+            s["stats"] = sess.stats()
+        pb = arm.pose.bones
+        full = np.empty((sess.nb, 4), np.float32)
+        pb.foreach_get(RQ, full.reshape(-1))
+        full[sess.rows] = quat
+        pb.foreach_set(RQ, full.reshape(-1))
+        at = sp.positioned(sess, p)
+        if at.size:
+            fl = np.empty((sess.nb, 3), np.float32)
+            pb.foreach_get(LC, fl.reshape(-1))
+            fl[sess.rows[at]] = sp.pose_locations(ev, sess, at, loc)
+            pb.foreach_set(LC, fl.reshape(-1))
+        arm.update_tag(refresh={"DATA"}) if hasattr(arm, "update_tag") else None
+    finally:
+        s["busy"] = False
+
+
+def start_preview(cb, p):
+    """Open a session for the armature and start stepping on every frame change. Returns the model counts."""
+    stop_preview()
+    arm, sc = cb.object, cb.scene
+    lib = b.load_lib(p.dll_path)
+    model = sp.make_model(lib, arm, p)
+    try:
+        sess = sp.Session(lib, model, p)
+    except Exception:
+        model.close()
+        raise
+    pbs, restore = arm.pose.bones, []
+    rows = [int(r) for r in sess.rows]
+    modes = [(i, pbs[i].rotation_mode) for i in rows]
+    q0, l0 = np.empty((sess.nb, 4), np.float32), np.empty((sess.nb, 3), np.float32)
+    pbs.foreach_get(RQ, q0.reshape(-1))
+    pbs.foreach_get(LC, l0.reshape(-1))
+    for i in rows:
+        pbs[i].rotation_mode = "QUATERNION"
+        if getattr(p, "mute_cons", True):
+            for cn in pbs[i].constraints:
+                _remember(restore, cn, "mute", True)
+    driven = {f'pose.bones["{pbs[i].name}"].{k}' for i in rows for k in ("rotation_quaternion", "rotation_euler", "rotation_axis_angle", "location")}
+    for fc in sp.fcurves(arm):
+        if fc.data_path in driven:
+            _remember(restore, fc, "mute", True)
+    for o in sc.objects:
+        if getattr(o, "mmd_type", "") in _MMD_TYPES and not getattr(o, "hide_viewport", True):
+            _remember(restore, o, "hide_viewport", True)
+    _S.update(on=1, arm=arm.name, lib=lib, model=model, sess=sess, restore=restore, modes=modes, q0=q0, l0=l0, ms=0.0, err="",
+              dt=1.0 / max(1.0, sc.render.fps / (sc.render.fps_base or 1.0)), frame=None, connected=sp.connected_sheet_bones(arm, sess))
+    if _step_frame not in bpy.app.handlers.frame_change_post:
+        bpy.app.handlers.frame_change_post.append(_step_frame)
+    return model.counts
+
+
 def stop_preview():
- if not (s:=_S):return
- if _on_frame in (hs:=_hp()):hs.remove(_on_frame)
- for x,k,v in reversed(s.get("rs",())):
-  try:setattr(x,k,v)
-  except Exception:pass
- if (arm:=_og(s.get("a",""))):
-  pb=arm.pose.bones;pb.foreach_set(_RQ,s["q0"])
-  for i,m in s["md"]:pb[i].rotation_mode=m
-  _ut(arm,{"DATA","TIME"})
- if l:=s.get("l"):l.session_destroy(s["c"][1]);l.destroy(s["c"][0])
- s.clear()
+    s = _S
+    if not s:
+        return
+    if _step_frame in bpy.app.handlers.frame_change_post:
+        bpy.app.handlers.frame_change_post.remove(_step_frame)
+    for obj, key, old in reversed(s.get("restore", ())):
+        try:
+            setattr(obj, key, old)
+        except Exception:
+            pass
+    arm = bpy.data.objects.get(s.get("arm", ""))
+    if arm is not None and "sess" in s:
+        pbs = arm.pose.bones
+        pbs.foreach_set(RQ, s["q0"].reshape(-1))
+        pbs.foreach_set(LC, s["l0"].reshape(-1))
+        for i, mode in s["modes"]:
+            pbs[i].rotation_mode = mode
+        if hasattr(arm, "update_tag"):
+            arm.update_tag(refresh={"DATA", "TIME"})
+    if "sess" in s:
+        s["sess"].close()
+        s["model"].close()
+    s.clear()

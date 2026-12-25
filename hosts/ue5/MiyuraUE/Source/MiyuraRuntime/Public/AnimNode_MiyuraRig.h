@@ -9,107 +9,132 @@
 
 struct FMiyuraNodeState;
 
-/** X10 抓取目标（每帧一次性；需要实例参数 x10.max_targets_per_frame > 0） */
-USTRUCT(BlueprintType)
-struct MIYURARUNTIME_API FMiyuraGrabTarget
-{
-	GENERATED_BODY()
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura") FName Bone;
-	/** UE 世界坐标（厘米） */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura") FVector Position = FVector::ZeroVector;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", meta = (ClampMin = "0.0", ClampMax = "1.0")) float Weight = 1.0f;
-	/** 最大拉动距离（厘米；-1 = 继承实例参数） */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura") float MaxPullDistance = -1.0f;
-	/** 1 = 抑制拉回速度 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura") int32 Flags = 0;
-};
-
-/** 动态碰撞体（UE 世界坐标，厘米） */
-USTRUCT(BlueprintType)
-struct MIYURARUNTIME_API FMiyuraDynamicCollider
-{
-	GENERATED_BODY()
-	/** 1 球 / 2 胶囊 / 3 平面 / 4 椭球 / 5 AABB */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", meta = (ClampMin = "1", ClampMax = "5")) int32 Type = 1;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", meta = (ClampMin = "0.0")) float Radius = 5.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", meta = (ClampMin = "0.0")) float Friction = 0.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura") FVector PointA = FVector::ZeroVector;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura") FVector PointB = FVector::ZeroVector;
-};
-
-/** 只读诊断（测试与工具用；不参与求值，不含任何求解数据） */
+/** Read-only counters for tests and tools (not used by the evaluation, holds no solver data) */
 struct FMiyuraNodeDiag
 {
 	bool bSessionValid = false;
 	int32 BuiltChains = 0;
+	int32 BuiltSheets = 0;
 	int32 OutputBones = 0;
+	/** Output bones driven by cloth sheets (the cloth bone mapping) */
+	int32 ClothBones = 0;
 	int32 RebuildCount = 0;
+	/** Presets changes taken without a rebuild */
 	int32 HotUpdateCount = 0;
-	int32 RejectedUpdateCount = 0;
+	int32 WarmupCount = 0;
+	/** Last step's statistics, filled only while bCollectStats is on */
+	bool bHasStats = false;
+	uint64 TotalSteps = 0;
+	uint32 SaturationMask = 0;
+	uint32 ConflictCount = 0;
+	uint32 ActiveColliders = 0;
+	float MaxResidual = 0.0f;
+	uint32 X2ActiveLinks = 0;
+	uint32 X2PulledPairs = 0;
+	uint32 X5Jumps = 0;
+	uint32 X9HitPairs = 0;
+	uint32 X12Hits = 0;
+	/** Last failure (build, update or step), empty when none */
+	FString LastFailure;
+};
+
+/** Debug geometry of the last step for the editor viewport (component space, centimetres) */
+struct FMiyuraNodeDebug
+{
+	TArray<FVector> ChainLines;     // pairs: consecutive nodes of every core chain
+	TArray<FVector> X2Lines;        // pairs: the node pairs every X2 link holds
+	struct FCollider { FVector A, B; float Radius = 0.0f; int32 Bone = -1; uint32 Zones = 0; };
+	TArray<FCollider> Colliders;    // effective colliders at the reference pose; Bone is the host bone they ride on
+	TArray<FMatrix> RestOfBone;     // component reference pose per host bone (for moving the colliders)
 };
 
 /**
- * Miyura 链物理动画节点（薄层）：
- *  - 初始化 / 缓存骨骼时，用骨架建 rig 上下文与会话；
- *  - 每帧整块采样组件空间骨骼矩阵 -> miyura_rig_session_step_online -> 按输出槽位写回局部旋转；
- *  - 组件 / Actor 缩放：会话在 UpdateInternal 里读组件世界矩阵后，以 hasArmatureWorld 声明缩放再建；
- *    缩放变化（相对 > 1e-3）或 Step 返回 CODE_SCALE_MISMATCH 时下一次 UpdateInternal 重建；
- *    非均匀缩放（CODE_NON_UNIFORM_SCALE）只警告一次并保持输入姿态；
- *  - 不含任何求解逻辑，坐标 / 单位 / 手性转换全部由 rig 的 UE5 宿主预置完成。
- * 每个动画实例各有一份节点状态（一个会话），同一会话由动画系统串行求值。
+ * Miyura chain / cloth physics node (thin host over miyura_rig):
+ *  - when the bones are cached it builds one rig session from the asset snapshot;
+ *  - every frame it samples the component-space bone matrices into a pre-allocated block, steps the session and writes the
+ *    local rotations of the output bones back, and the local translations of cloth sheet bones;
+ *  - axis, unit and handedness conversion happen inside the library through the Unreal host convention;
+ *  - no solver logic lives here.
+ * Each animation instance owns one session; the animation system evaluates a given instance serially.
  */
 USTRUCT(BlueprintInternalUseOnly)
 struct MIYURARUNTIME_API FAnimNode_MiyuraRig : public FAnimNode_SkeletalControlBase
 {
 	GENERATED_BODY()
 
-	/** 物理资产：命名规则、预设、手工覆盖、会话配置 */
+	/** Rig asset: rules, presets, manual edits and session configuration */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura")
 	TObjectPtr<UMiyuraRigAsset> RigAsset = nullptr;
 
-	/** 0 = 纯动画，1 = 纯物理（rig 在局部旋转上做混合） */
+	/** 0 = animation only, 1 = physics only (blended on the local rotations, and on the translations of cloth sheet bones) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", meta = (PinShownByDefault, ClampMin = "0.0", ClampMax = "1.0"))
 	float BlendWeight = 1.0f;
 
-	/** 宿主轴系下的全局风向量（UE 世界坐标，不乘单位） */
+	/** Wind velocity in Unreal world axes, metres per second */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", meta = (PinHiddenByDefault))
 	FVector GlobalWind = FVector::ZeroVector;
 
-	/** 按每链预设的湍流参数叠加湍流风 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay)
-	bool bEnableWindTurbulence = false;
-
-	/** 时间倍率；0 = 冻结 */
+	/** Gust amplitude, metres per second (0 = steady wind only) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault, ClampMin = "0.0"))
+	float GustAmplitude = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault, ClampMin = "0.0"))
+	float GustFrequencyHz = 0.6f;
+
+	/** Time scale applied to the frame step; 0 freezes the simulation */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault, ClampMin = "0.0", ClampMax = "4.0"))
 	float TimeScale = 1.0f;
 
-	/** 暂停：保持上一帧物理状态（PAUSE） */
+	/** Hold the current physics state */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault))
 	bool bPause = false;
 
-	/** 跳过：本帧不求解、直接跟随动画（SKIP） */
+	/** While true every frame is a reset frame (teleports, cut scenes): the state restarts from the animation pose */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault))
-	bool bSkip = false;
+	bool bResetDynamics = false;
 
-	/** 本帧全部链 move_cancel（0 = 不抵消） */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault, ClampMin = "0.0", ClampMax = "1.0"))
-	float MoveCancel = 0.0f;
+	/** Override the asset's root linear inertia scale for this node */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay)
+	bool bOverrideLinearInertia = false;
 
-	/** X10 抓取目标（每帧） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault, EditCondition = "bOverrideLinearInertia", ClampMin = "0.0", ClampMax = "1.0"))
+	float LinearInertiaOverride = 1.0f;
+
+	/** Rising edge: warm the simulation up from the current pose before this frame's step (no output, no frame advance) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault))
-	TArray<FMiyuraGrabTarget> GrabTargets;
+	bool bWarmupNow = false;
 
-	/** 动态碰撞体（每帧） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault, ClampMin = "1", ClampMax = "600"))
+	int32 WarmupNowSteps = 60;
+
+	/** Give the simulated bones the reference pose's local translation instead of the animation's. For motions that carry baked
+	 *  physics (MMD), whose translation keys on those bones show as jitter. Off: the animation's translation is kept. Cloth
+	 *  sheet bones take their solved translation either way (on a scaled component they are treated like the others) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault))
-	TArray<FMiyuraDynamicCollider> DynamicColliders;
+	bool bUseReferenceTranslation = false;
+
+	/** Read the frame and extension statistics after every step (diagnostics; small per-frame cost, no allocation) */
+	UPROPERTY(EditAnywhere, Category = "Miyura|Debug", AdvancedDisplay)
+	bool bCollectStats = false;
+
+	/** Keep chain nodes, X2 links and colliders of the last step for the editor viewport */
+	UPROPERTY(EditAnywhere, Category = "Miyura|Debug", AdvancedDisplay)
+	bool bDebugDraw = false;
 
 	FAnimNode_MiyuraRig();
 	FAnimNode_MiyuraRig(const FAnimNode_MiyuraRig&) = default;
 	FAnimNode_MiyuraRig& operator=(const FAnimNode_MiyuraRig&) = default;
 	~FAnimNode_MiyuraRig();
 
-	/** 本实例当前会话的诊断计数；节点尚未初始化时全为零 */
+	/** Counters of this instance's current session; all zero before the node is initialized */
 	FMiyuraNodeDiag GetDiag() const;
+
+	/** Session state snapshot (core format) and its restore; game thread, between evaluations */
+	bool SaveState(TArray<uint8>& Out) const;
+	bool RestoreState(const TArray<uint8>& In);
+
+	/** Copy of the debug geometry of the last step (empty unless bDebugDraw) */
+	bool GetDebugGeometry(FMiyuraNodeDebug& Out) const;
 
 	// FAnimNode_Base
 	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
@@ -125,6 +150,6 @@ protected:
 	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
 
 private:
-	/** 每个实例一份；复制节点（CDO -> 实例）时为空，在 Initialize_AnyThread 中新建 */
+	/** One per instance; empty while the node is a template (CDO -> instance copy), created in Initialize_AnyThread */
 	TSharedPtr<FMiyuraNodeState> State;
 };

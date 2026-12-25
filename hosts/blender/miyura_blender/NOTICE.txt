@@ -2,7 +2,7 @@ Miyura Rig - Blender Add-on (Windows x64)
 
 Overview
   Deterministic secondary motion solver for hair, skirts, ribbons, and
-  accessories in Blender 4.4 / 4.5 LTS, with live viewport preview and
+  accessories in Blender 4.5 LTS or later, with live viewport preview and
   offline keyframe baking.
 
 Package Contents

@@ -2,116 +2,105 @@ English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 # Miyura
 
-Miyura is a deterministic solver for secondary motion on character bone chains such as hair, skirts and accessories. For the same input it produces bit-identical output, including across MSVC and clang-cl builds and after saving and restoring state.
+Hair and skirt physics for 3D characters. Comes with a Blender add-on and an Unreal Engine 5 plugin, and can be used as a C library.
 
-Status: development preview. Miyura is still being developed and further releases will follow. The C ABI, the asset format and the numerical output may change between releases.
+> [!NOTE]
+> Still in development. The API, file format and results may change between versions, and big movements can still clip.
 
-## Determinism
+![Soyogi-Chan runs up, stops and turns around, hair and skirt moving along](assets/miyura_demo.gif)
 
-- Strict floating point: `/fp:precise`, no fast-math, no FMA contraction. The `no_fma_instructions` tests scan both DLLs with `dumpbin`.
-- Transcendental functions are implemented in the library instead of coming from the C runtime.
-- The solver does not depend on uninitialized memory, hash-table order, pointer values, clocks, random numbers or thread scheduling.
-- Each instance keeps all of its state in one contiguous block. There is no global mutable state, and the library does not create threads.
-- With all extensions disabled, the output matches the base behavior bit for bit.
+Character: Soyogi-Chan © amamegurine (the model is not in this repository)
 
-The test suite compares against golden data in `tests/data/golden_v1/`. `tools/xplat_check.cmd` runs the same driver built with MSVC and with clang-cl, resumes each build from the other's snapshot, and compares the output hashes.
+## Features
 
-## Libraries
+- Hair, ribbons, accessories, skirts and capes
+- Finds hair and skirts in the skeleton and creates body colliders. You can fix what it gets wrong
+- Skirts and capes are simulated as cloth: silk, cotton, denim or leather
+- Works with PMX, VRM and FBX models
+- Wind and ground collision
+- Live preview in Blender, or bake to keyframes
+- Same input, exactly the same result every time
 
-| Library | Header | Purpose |
-|---|---|---|
-| `miyura_kernel.dll` | `include/miyura/miyura.h` | The solver: model creation, single and batch stepping, state save, load and compare, time adapter |
-| `miyura.dll` | `rig/include/miyura_rig/miyura_rig.h` | Integration layer on top of the kernel: host coordinate conversion, skeleton loading, chain discovery and presets, collider mapping and mesh fitting, per-frame stepping and offline baking, `.miyura` read and write |
+On an i7-12700K most models take less than 1 ms per frame, the heaviest about 8 ms.
 
-Both libraries have a C11 ABI with opaque handles, size-prefixed structs and error codes. `miyura.dll` links the kernel statically, so a host integration ships `miyura.dll` and the preset JSON from `rig/presets/`. Use `miyura_kernel.dll` directly if you build solver models yourself. The solver works in a right-handed, +Y-up space measured in meters; when going through the rig, `miyura_rig_set_host_convention` converts from the host's conventions. Comments in the public headers are currently in Chinese.
-
-## Host plugins
-
-| Path | Host | License |
-|---|---|---|
-| [`hosts/blender/`](hosts/blender/) | Blender 4.4 or later: add-on with live viewport preview and offline baking to keyframes | GPL-3.0-or-later |
-| [`hosts/ue5/`](hosts/ue5/) | Unreal Engine 5.8: AnimGraph node plugin, plus a test project | MPL-2.0 |
-
-Both plugins are thin layers. They read and write host data and draw the UI; all solving happens in `miyura.dll`. Each directory has its own README with build and install steps.
-
-## Building
-
-Requirements:
+## Requirements
 
 - Windows x64
-- Visual Studio 2022 with the C++ desktop workload (Build Tools also work); for clang-cl, the C++ Clang tools component
-- CMake 3.20 or later
-- Python 3 (optional, only for the scripts in `tools/` and `rig/tools/`)
+- Blender 4.5 or later, tested on 4.5.5 and 5.3.1. The panel is in Chinese only
+- Unreal Engine 5.8
 
-`tools\build.cmd` configures, builds and runs all tests:
+MikuMikuDance is not supported yet, but planned. For now you can import PMX models into Blender.
+
+## Blender
+
+You need Visual Studio 2022 with the C++ desktop workload, CMake 3.20 or later and Python 3. Build the add-on first:
 
 ```bat
 tools\build.cmd msvc Release
-tools\build.cmd clang Release
+tools\package_blender.cmd
 ```
 
-Arguments: toolchain (`msvc` or `clang`, default `msvc`), configuration (`Release` or `Debug`, default `Release`), build directory (default `build\<toolchain>`). The DLLs and import libraries end up in `build\msvc\Release\` or `build\clang\`. The static libraries `miyura_static.lib` and `miyura_rig_static.lib` are built too.
+1. In Blender, go to `Preferences > Get Extensions`, choose `Install from Disk` and pick the zip in `build\dist`
+2. Import a model with animation, select the armature and press `N` to open the Miyura panel
+3. Click `分析骨架` (analyze), then `实时预览` (live preview)
+4. When it looks right, click `烘焙动画` (bake)
 
-`bench_rig_session` is a benchmark labeled `perf`. To run the tests without it: `ctest --test-dir build\msvc -C Release -LE perf`.
+If you import with mmd_tools, don't build its physics.
 
-Cross-compiler check, after building with both toolchains:
+See [hosts/blender](hosts/blender/README.md) for the settings and for moving projects from 0.1.1.
+
+## Unreal Engine 5
 
 ```bat
-tools\xplat_check.cmd build\msvc\Release build\clang build\xplat
+tools\build.cmd msvc Release
+tools\build_ue5_plugin.cmd
 ```
 
-## Layout
+1. Copy `build\ue5_pkg\MiyuraUE` to the `Plugins` folder of your project
+2. Create a Miyura Rig Asset, set its Source Mesh and press Analyze
+3. Add a Miyura Chain Physics node to your Animation Blueprint and pick the asset
 
-| Path | Contents |
-|---|---|
-| `include/miyura/` | Kernel headers |
-| `src/` | Kernel implementation and math functions |
-| `rig/include/miyura_rig/` | Rig header |
-| `rig/src/` | Rig implementation |
-| `rig/presets/` | Default presets and bone naming rules (JSON) |
-| `rig/bench/` | Rig benchmark |
-| `rig/tools/`, `rig/TEST_VECTORS.md` | Independent derivation of the rig test vectors |
-| `schemas/` | JSON Schema for `.miyura` files |
-| `examples/` | Example `.miyura` files |
-| `hosts/blender/`, `hosts/ue5/` | Host plugins |
-| `tests/` | Tests and golden data |
-| `tools/` | Build script, FMA check, cross-compiler check, generators |
+See [hosts/ue5](hosts/ue5/README.md) for details.
 
-## Getting started
+## C API
 
-- API: [`include/miyura/miyura.h`](include/miyura/miyura.h) and [`rig/include/miyura_rig/miyura_rig.h`](rig/include/miyura_rig/miyura_rig.h)
-- Asset format: [`schemas/miyura.asset.v1.schema.json`](schemas/miyura.asset.v1.schema.json), with [`examples/minimal.miyura`](examples/minimal.miyura) as a one-chain example. The schema covers structure only; value ranges are checked when the asset is loaded.
-- Usage examples: `tests/rig_synth.h` runs the modeling steps through the public rig header, and `tests/test_rig_abi_c.c` calls the rig from plain C (context, rules, presets)
-
-A typical rig integration calls, in order:
+To use it in your own program you need `miyura.dll` and the presets in `rig/presets/`. The header is [miyura_rig.h](rig/include/miyura_rig/miyura_rig.h). The calls go roughly like this:
 
 ```c
 miyura_rig_create
 miyura_rig_load_rules / miyura_rig_load_presets   /* JSON from rig/presets/ */
-miyura_rig_set_host_convention
+miyura_rig_set_host_convention                    /* axes, units, matrix order */
 miyura_rig_load_skeleton
-miyura_rig_set_candidates                         /* optionally after miyura_rig_suggest_candidates */
+miyura_rig_set_world_up
+miyura_rig_set_skin                               /* optional, makes body colliders from the mesh */
 miyura_rig_discover_chains
-miyura_rig_group_chains
-miyura_rig_set_collider_prims                     /* optional, with the next two */
-miyura_rig_select_colliders
-miyura_rig_run_preflight
 miyura_rig_build_model
+miyura_rig_session_config_default
 miyura_rig_session_create
-miyura_rig_session_step_online                    /* per frame, or miyura_rig_session_bake_offline for a clip */
+miyura_rig_session_step_online                    /* once per frame */
 ```
 
-Calling an earlier modeling step again invalidates the results of the later ones.
+[test_rig_abi_c.c](tests/test_rig_abi_c.c) is an example in plain C. If you only want the solver, see [miyura.h](include/miyura/miyura.h).
+
+## Building and testing
+
+`tools\build.cmd` builds everything and runs the tests. The first argument is `msvc` or `clang`. The Blender tests need NumPy.
+
+## Changes in 0.1.2
+
+- Hair strands are solved as a whole
+- Skirts and capes use a cloth solver
+- Hair and skirts settle when the body stops
+- New file format `miyura.asset/3`. v2 files still work, v1 files need migration
+
+## Known issues
+
+- In high kicks, deep lunges and full squats a skirt can get stuck between the legs or show the knees
+- Some skirts stretch near the knee in deep lunges
+- Very dense hair can shake for a moment after a sudden stop
+- With the default settings hair hangs a bit low and swings a bit wide
+- In Unreal, branching strands are slightly off when Blend Weight is below 1
 
 ## License
 
-| Files | License |
-|---|---|
-| `src/`, `rig/src/`, `rig/bench/`, `rig/tools/`, `tests/`, `tools/`, `CMakeLists.txt` | MPL-2.0 |
-| `include/miyura/`, `rig/include/miyura_rig/`, `schemas/`, `examples/`, `rig/presets/` | MIT |
-| `rig/src/casefold_cs_table.inc` | MPL-2.0 AND Unicode-3.0 |
-| `hosts/blender/` | GPL-3.0-or-later |
-| `hosts/ue5/` | MPL-2.0 |
-| `README*.md`, `COPYRIGHT.md` | CC-BY-4.0 |
-
-Source files carry SPDX headers, and `REUSE.toml` covers the rest. See [COPYRIGHT.md](COPYRIGHT.md) and [LICENSES/](LICENSES/).
+The source is MPL-2.0. Headers, schemas, examples and presets are MIT, the Blender add-on is GPL-3.0-or-later and the documentation is CC-BY-4.0. The demo GIF is all rights reserved. See [COPYRIGHT.md](COPYRIGHT.md).

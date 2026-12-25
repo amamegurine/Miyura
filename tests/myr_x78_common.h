@@ -11,8 +11,8 @@
 #include <string>
 #include <vector>
 
-#include "core/myr_instance.h"
-#include "core/myr_stages.h"
+#include "state/myr_instance.h"
+#include "chain/myr_chain.h"
 #include "math/myr_sfmath.h"
 #include "math/myr_vecmath.h"
 #include "myr_r3_common.h"

@@ -1,0 +1,595 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://miyura.invalid/schemas/miyura.presets.v2.schema.json",
+  "title": "Miyura rig presets (schema_version 2)",
+  "description": "SI units throughout. Documents without schema_version 2 are rejected with MIYURA_RIG_ERR_UNSUPPORTED_VERSION. Cloth solver kinds require fabric_tier; chain.hair_snappy forbids it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "presets"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "presets": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "solver_kind"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "solver_kind": {
+            "enum": [
+              "chain.hair_snappy",
+              "chain.soft_ribbon",
+              "chain.semi_rigid_pendant",
+              "cloth_sheet.closed_ring",
+              "cloth_sheet.open_sheet"
+            ]
+          },
+          "category": {
+            "description": "Rule v1 default when absent: chain.hair_snappy -> hair, chain.semi_rigid_pendant -> accessory, chain.soft_ribbon -> ribbon, cloth_sheet.closed_ring -> skirt, cloth_sheet.open_sheet -> cape.",
+            "enum": [
+              "hair",
+              "skirt",
+              "cape",
+              "ribbon",
+              "cloth",
+              "accessory",
+              "breast"
+            ]
+          },
+          "fabric_tier": {
+            "enum": [
+              "silk_chiffon",
+              "cotton_linen",
+              "denim_wool",
+              "leather_armor"
+            ]
+          },
+          "chain": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "stiffness_rate": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "damping_rate": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "gravity_scale": {
+                "type": "number",
+                "minimum": -4,
+                "maximum": 4
+              },
+              "wetness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "wind_response": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "max_speed_mps": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "aero_drag": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "aero_lift": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "root_exit_margin_m": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "angle_limit_softness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "collision_margin_m": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.1
+              },
+              "pin_blend_weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "ref_frame_inertia_blend": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "root_linear_inertia_scale": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "root_angular_inertia_scale": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "air_follow": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Share of the air around the body that moves with it; omitted = 0.8 on closed-ring cloth, 0 on open sheets, 1 - root_linear_inertia_scale on chains"
+              }
+            }
+          },
+          "nodes": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "radius_m": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "keys"
+                    ],
+                    "properties": {
+                      "keys": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 64,
+                        "items": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "mass_kg": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "keys"
+                    ],
+                    "properties": {
+                      "keys": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 64,
+                        "items": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "stiffness_mul": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "keys"
+                    ],
+                    "properties": {
+                      "keys": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 64,
+                        "items": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "damping_mul": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "keys"
+                    ],
+                    "properties": {
+                      "keys": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 64,
+                        "items": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "gravity_mul": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "keys"
+                    ],
+                    "properties": {
+                      "keys": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 64,
+                        "items": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "cone_limit_rad": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 3.14159265
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 3.14159265
+                    }
+                  }
+                ]
+              },
+              "max_angular_speed_rad_s": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            }
+          },
+          "sheet": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "subdiv_level": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "xpbd_iterations": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "thickness_m": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.1
+              },
+              "surface_friction": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "edge_bend_boost": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "wind_response": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "max_speed_mps": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "gravity_scale": {
+                "type": "number",
+                "minimum": -4,
+                "maximum": 4
+              },
+              "collision_margin_m": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.1
+              },
+              "pin_blend_weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "ref_frame_inertia_blend": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "root_linear_inertia_scale": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "root_angular_inertia_scale": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "air_follow": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Share of the air around the body that moves with it; omitted = 0.8 on closed-ring cloth, 0 on open sheets, 1 - root_linear_inertia_scale on chains"
+              },
+              "auto_warp_subdiv": {
+                "type": "boolean"
+              },
+              "edge_anti_curl": {
+                "type": "boolean"
+              },
+              "warp_compliance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Warp stretch compliance (m/N); omitted = value of the fabric tier"
+              },
+              "weft_compliance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Weft stretch compliance (m/N); omitted = value of the fabric tier"
+              },
+              "shear_compliance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Shear compliance (m/N); omitted = value of the fabric tier"
+              },
+              "bend_compliance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Bend compliance (m/N); omitted = value of the fabric tier"
+              }
+            }
+          },
+          "extensions": {
+            "description": "Per-chain extension fields, named as in the core parameter blocks. A written field is an explicit user value.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x2": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "stiffness": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "max_stretch_ratio": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 1000
+                  }
+                }
+              },
+              "x5": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "translation_ratio": {
+                    "anyOf": [
+                      {
+                        "const": -1
+                      },
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    ]
+                  },
+                  "rotation_ratio": {
+                    "anyOf": [
+                      {
+                        "const": -1
+                      },
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    ]
+                  },
+                  "inertia_cap": {
+                    "anyOf": [
+                      {
+                        "const": -1
+                      },
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      }
+                    ]
+                  },
+                  "blend_weight": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "jump_translation_threshold": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "jump_rotation_threshold_rad": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 3.14159274
+                  },
+                  "jump_policy": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "fade_frames": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600
+                  }
+                }
+              },
+              "x9": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "group_mask": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "collide_mask": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "first_depth": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                  },
+                  "flags": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "radius_scale": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                }
+              },
+              "x12": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "mode": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "flags": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "ext_length": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10
+                  },
+                  "proxy_radius": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10
+                  },
+                  "max_push_ratio": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  },
+                  "axial_feedback": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

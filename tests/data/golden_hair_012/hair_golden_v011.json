@@ -1,0 +1,129 @@
+{
+  "format": "miyura.golden_hair_012/1",
+  "baseline_version": "0.1.1",
+  "profile": "s2_native_snappy",
+  "fps": 60,
+  "frames": 180,
+  "cases": [
+    {
+      "chain": "long_hair_8seg",
+      "scenario": "head_snap",
+      "node_count": 9,
+      "peak_swing_rad": 0.4072990,
+      "overshoot_count": 2,
+      "settle_frame": 85,
+      "max_seg_rel_err": 0.00000101,
+      "tip_sha256": "fbe35e1e1c1970c30abf83a34286fdb769fddcbe2c3a5a42eb89508a9bcff01e"
+    },
+    {
+      "chain": "long_hair_8seg",
+      "scenario": "sharp_stop",
+      "node_count": 9,
+      "peak_swing_rad": 1.7930973,
+      "overshoot_count": 2,
+      "settle_frame": 84,
+      "max_seg_rel_err": 0.00000115,
+      "tip_sha256": "ad14f48b53c05017f9ae8d164c917e0a142e0d7fea310468485529bbf5e056cb"
+    },
+    {
+      "chain": "long_hair_8seg",
+      "scenario": "spin_turn",
+      "node_count": 9,
+      "peak_swing_rad": 0.7546970,
+      "overshoot_count": 1,
+      "settle_frame": 166,
+      "max_seg_rel_err": 0.00000101,
+      "tip_sha256": "958f370707545f2832f903ed2925971f4ded569f01a5dcdecf5a8252e806e345"
+    },
+    {
+      "chain": "long_hair_8seg",
+      "scenario": "vertical_jump",
+      "node_count": 9,
+      "peak_swing_rad": 0.0000004,
+      "overshoot_count": 0,
+      "settle_frame": 50,
+      "max_seg_rel_err": 0.00000092,
+      "tip_sha256": "e9da17f2212ee714e5217c0ef516fd6bb37913b7f5c3e182f46dabb11e994d6b"
+    },
+    {
+      "chain": "short_hair_4seg",
+      "scenario": "head_snap",
+      "node_count": 5,
+      "peak_swing_rad": 0.8742951,
+      "overshoot_count": 2,
+      "settle_frame": 51,
+      "max_seg_rel_err": 0.00000138,
+      "tip_sha256": "01e3b27dabcf352ac230cdd543404a79b6c74d3b9ef77e8e6e55957851c861bd"
+    },
+    {
+      "chain": "short_hair_4seg",
+      "scenario": "sharp_stop",
+      "node_count": 5,
+      "peak_swing_rad": 1.5301996,
+      "overshoot_count": 2,
+      "settle_frame": 58,
+      "max_seg_rel_err": 0.00000153,
+      "tip_sha256": "7e77a29631ca2a2e535502b6c9756fcabc33f5e2c9a296c37f78d0691e106c02"
+    },
+    {
+      "chain": "short_hair_4seg",
+      "scenario": "spin_turn",
+      "node_count": 5,
+      "peak_swing_rad": 0.7207146,
+      "overshoot_count": 2,
+      "settle_frame": 147,
+      "max_seg_rel_err": 0.00000134,
+      "tip_sha256": "c0c65c2ee199d8761d88a7da57f992ebaaab2b530284404e431e9b66ffd4b392"
+    },
+    {
+      "chain": "short_hair_4seg",
+      "scenario": "vertical_jump",
+      "node_count": 5,
+      "peak_swing_rad": 0.0000000,
+      "overshoot_count": 0,
+      "settle_frame": 50,
+      "max_seg_rel_err": 0.00000166,
+      "tip_sha256": "d7edfd01b56d9e1a65daab2b8d194f8b1c1fd5d1a9d4916fc6c069470e276f51"
+    },
+    {
+      "chain": "ponytail_10seg",
+      "scenario": "head_snap",
+      "node_count": 11,
+      "peak_swing_rad": 0.6724758,
+      "overshoot_count": 1,
+      "settle_frame": 88,
+      "max_seg_rel_err": 0.00000097,
+      "tip_sha256": "c4fd67593a22466fb1b4df546acb0134c6a443905630e2d5f247f07c2d1586b8"
+    },
+    {
+      "chain": "ponytail_10seg",
+      "scenario": "sharp_stop",
+      "node_count": 11,
+      "peak_swing_rad": 1.7838407,
+      "overshoot_count": 2,
+      "settle_frame": 88,
+      "max_seg_rel_err": 0.00000111,
+      "tip_sha256": "68471957e92ed2cc87ff0ea12856975944fccd3a9e87197ce43b3bbc8e2ed85d"
+    },
+    {
+      "chain": "ponytail_10seg",
+      "scenario": "spin_turn",
+      "node_count": 11,
+      "peak_swing_rad": 1.2059275,
+      "overshoot_count": 1,
+      "settle_frame": 168,
+      "max_seg_rel_err": 0.00000092,
+      "tip_sha256": "69bee7dd2e7007cc25e394e97ebc226e5fe386fb35c606e8c893705899d6da89"
+    },
+    {
+      "chain": "ponytail_10seg",
+      "scenario": "vertical_jump",
+      "node_count": 11,
+      "peak_swing_rad": 1.1713054,
+      "overshoot_count": 0,
+      "settle_frame": 92,
+      "max_seg_rel_err": 0.00000146,
+      "tip_sha256": "59405a144ad8b22310597a7d2c63e72e05bb4f74984f37a2e40adb79200e0488"
+    }
+  ]
+}

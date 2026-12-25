@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "rules": [
     {
       "name": "hair_accessory",
@@ -40,12 +40,12 @@
     {
       "name": "cape",
       "patterns": ["tok:cape", "tok:cloak", "tok:manteau", "*manteau*", "*マント*", "*披风*", "*披風*"],
-      "preset": "long_hair"
+      "preset": "cape"
     },
     {
       "name": "ribbon_tie",
       "patterns": ["tok:ribbon", "tok:ribbons", "tok:bow", "tok:tie", "tok:necktie", "tok:bowtie", "tok:scarf", "tok:muffler", "tok:streamer", "tok:tassel", "*ribbon*", "*ribon*", "*necktie*", "*リボン*", "*ネクタイ*", "*スカーフ*", "*マフラー*", "*飘带*", "*丝带*", "*领带*"],
-      "preset": "accessory"
+      "preset": "ribbon"
     },
     {
       "name": "sleeve",
@@ -74,9 +74,9 @@
     "tok:twist", "tok:roll", "tok:helper", "tok:helpers", "tok:dummy", "tok:null", "tok:ik", "tok:pole",
     "tok:target", "tok:aim", "tok:ctrl", "tok:control", "tok:controller", "tok:offset", "tok:mch", "tok:root", "tok:origin",
     "tok:tongue", "tok:jaw", "tok:tooth", "tok:teeth", "tok:mouth", "tok:lip", "tok:lips", "tok:chin",
-    "tok:eyelid", "tok:eyelids", "tok:eyebrow", "tok:eyebrows", "tok:cheek", "tok:cheeks",
+    "tok:eyelid", "tok:eyelids", "tok:eyebrow", "tok:eyebrows", "tok:eye", "tok:eyes", "tok:cheek", "tok:cheeks",
     "*twist*", "*dummy*", "*捩*", "*ねじれ*", "*ひねり*", "*ダミー*", "*ダミ*", "*補助*", "*操作*", "*全ての親*", "*センター*",
     "*グルーブ*", "*腰キャンセル*", "*足ik*", "*つま先*", "*爪先*", "*足先*", "*指先*", "*手先*",
-    "*tongue*", "*舌*", "*jaw*", "*顎*", "*あご*", "*歯*", "*teeth*", "*mouth*", "*唇*", "*まぶた*", "*瞼*", "*眉毛*", "*まつ毛*", "*睫毛*"
+    "*tongue*", "*舌*", "*jaw*", "*顎*", "*あご*", "*歯*", "*teeth*", "*mouth*", "*唇*", "*まぶた*", "*瞼*", "*眉毛*", "*まつ毛*", "*睫毛*", "*左目*", "*右目*", "*両目*", "*眼球*"
   ]
 }

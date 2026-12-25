@@ -1,0 +1,15 @@
+# Miyura 0.1.2 supplementary vectors.
+# Recorded by myr_test_golden_p3_012 (r1_1_10_4_supplementary_vectors).
+# scenario <name> frames <n> bytes <stream bytes> sha256 <whole stream>
+# r1x_catchup_clamp_drop coverage: hits 0 0 0 0 351 0 0 0 saturation_or 0xa
+scenario r1x_catchup_clamp_drop frames 90 bytes 84732 sha256 8fe128613f70da315f4e84d7476277838337099031ad7137a3a7667beba38346
+# r1x_catchup_no_clamp coverage: hits 0 0 0 0 351 0 0 0 saturation_or 0xa
+scenario r1x_catchup_no_clamp frames 90 bytes 84732 sha256 8488a9660f169c202b688501a89d290637ff0371a2a49e831b455555e9237e6f
+# r1x_pin_blend_mix coverage: hits 0 0 0 0 0 0 0 0 saturation_or 0x0
+scenario r1x_pin_blend_mix frames 90 bytes 138876 sha256 53d1af166775d5259ef60d40a14cd073c6fc0316746953d48fc334ecfa23b2df
+# r1x_reset_pose_pause_resume coverage: hits 0 0 0 0 219 10 0 0 saturation_or 0xc
+scenario r1x_reset_pose_pause_resume frames 90 bytes 84732 sha256 e91849b2dc74cf294bb6e73a3628cdfaed9d68bd7800dc2ba110df33db1cd494
+# r1x_sheet_ground_touch coverage: hits 2127 0 0 2247 0 0 0 0 saturation_or 0x30
+scenario r1x_sheet_ground_touch frames 90 bytes 602724 sha256 94aabb5554956e52d823dcd6cbe9a9b880ae0ab0a016ed98c6ee042b3f3198d0
+# r1x_spring_wind_speed_cap coverage: hits 0 0 0 0 532 382 0 0 saturation_or 0xc
+scenario r1x_spring_wind_speed_cap frames 90 bytes 97020 sha256 affed1488a6159338c3515b09f674810951364dc002c70095706bd6d5bd32598

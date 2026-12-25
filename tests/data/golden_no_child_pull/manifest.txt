@@ -1,0 +1,4 @@
+# Output of chains with MIYURA_CHAIN_FLAG_NO_CHILD_PULL (tests/myr_test_chain_no_child_pull.cpp --emit).
+# Every build (MSVC, clang-cl) must give the same values. Format: <scene> <frames> <sha256 of all output matrices>
+arc_nudge 360 6d65097143636ded6643d2f7081be26369b5fc7d66af216f1e32fc3e01758405
+capsule_push 224 b7b1f5fae8cffa1a16f691d83ac1df3886b61fcf5542442113936883649b9a3d

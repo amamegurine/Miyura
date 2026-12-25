@@ -1,0 +1,7 @@
+# Reference outputs of the frozen backend, recorded with the 0.1.1 build. The .bin files are its snapshots.
+# Format: <scenario> <calls> <snapshots> <non-OK statuses> <sha256>
+p2_manual_ref 180 4 0 aa6168e2f57552c85faad1de32fdbc1c470a42f961f98162308505e1d312a319
+p2_substep_ref 160 4 0 1c2510046f1445423fdc42c7dcde40619ee6a222a24e451bb32ac705d3499f85
+p2_manual_fast 120 3 0 7862f61f024cb27fe94b72756f3b864439a6b18dce300a984312ef92529b497a
+p1_manual_ref 180 4 0 dd9f88ce3eb7de44844af8345360d4e08cc3143ab24be41925fb1cf0c8a8a62a
+p1_manual_fast 120 3 0 f3c86fabda659ac57df7c17f96ec707ae91f3b5e03f98e5a9047aec792097144

@@ -1,4 +1,4 @@
-# Miyura frozen-profile golden data, reference profile v1 (C10-5).
+# Miyura frozen-profile golden data, reference profile v1.
 # Regenerate only when the reference profile v1 behaviour is changed on purpose,
 # and say why in the commit message. Format: <file> <bytes> <sha256>
 s1_single_manual.bin 178720 b59fc158d88abac156e49e2128452b8adffe235117b114c5668d6dda03e50a2c

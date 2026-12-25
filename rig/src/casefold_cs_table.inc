@@ -1,7 +1,5 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0 AND Unicode-3.0
-// 由 tools/gen_casefold_cs.py 从 Unicode 15.1.0 CaseFolding.txt（状态 C + S）生成，勿手改。
-// 输入 SHA-256: 4e55acfdc32825a22e87670e9056a3bf94ad7c5400065778e9e10f8314372bcf；条目数: 1457
 static const uint32_t kCaseFoldCS[][2] = {
     {0x00000041u, 0x00000061u},
     {0x00000042u, 0x00000062u},

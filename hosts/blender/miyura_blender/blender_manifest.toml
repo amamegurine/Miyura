@@ -1,15 +1,15 @@
 schema_version = "1.0.0"
 
 id = "miyura_blender"
-version = "0.1.1"
+version = "0.1.2"
 name = "Miyura Rig"
-tagline = "头发与裙摆二次运动：实时预览与离线烘焙（Blender 4.4+）"
+tagline = "头发与裙摆二次运动实时预览与离线烘焙"
 maintainer = "amamegurine"
 type = "add-on"
 
 tags = ["Animation"]
 
-blender_version_min = "4.4.0"
+blender_version_min = "4.5.0"
 license = ["SPDX:GPL-3.0-or-later"]
 platforms = ["windows-x64"]
 

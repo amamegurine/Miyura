@@ -1,7 +1,10 @@
 # miyura_rig 逐位测试向量的独立推导
 
+> rig 层的风场实现以及 `test_rig_wind`、`test_rig_curve` 两个测试在 v0.1.2 中已移除，本文与脚本作为推导记录保留。
+> 曲线接口现在位于 `rig/src/common/curve.h`。
+
 `tests/test_rig_wind.cpp` 与 `tests/test_rig_curve.cpp` 里硬编码的位模式，不是从 C++ 实现里抄出来的，而是由
-`rig/tools/derive_vectors.py` 独立推导：脚本只依据 `rig/src/wind.h`、`rig/src/curve.h` 头部写明的求值定义，
+`rig/tools/derive_vectors.py` 独立推导：脚本只依据当时 rig 层风场与曲线头文件里写明的求值定义，
 用 Python 任意精度整数做 64 位运算，用“双精度运算后立即舍入到 binary32”模拟每一次单精度的加减乘除。
 双精度有 53 位尾数，大于 2×24+2，所以这样得到的结果与逐步单精度舍入逐位相同（Figueroa 定理，标准结论）。
 运行 `python -I rig/tools/derive_vectors.py` 即可重现全部数值；C++ 实现的输出必须与脚本逐位一致，两边是两份互不引用的实现。

@@ -5,24 +5,24 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "AnimationRuntime.h"
 #include "BonePose.h"
+#include "Misc/ScopeLock.h"
 #include "ReferenceSkeleton.h"
-
-#include <atomic>
-#include <vector>
-#include <cmath>
 
 DEFINE_LOG_CATEGORY_STATIC(LogMiyuraNode, Log, All);
 
-/** 写回表中的一项：槽位骨或随动骨（对应 MiyuraHost::SlotOp，已换成压缩骨骼索引） */
+/** One write-back entry: an output bone or a follower of one (compact indices of the current LOD) */
 struct FMiyuraOp
 {
 	FCompactPoseBoneIndex Compact;
 	FCompactPoseBoneIndex ParentCompact;
 	int32 Slot = -1;
 	int32 ParentOp = -1;
+	int32 HostParent = -1;                 // host bone index of the parent
+	double RefTranslation[3] = {0, 0, 0};  // local translation in the reference pose
+	bool bSheet = false;                   // a cloth sheet's bone: takes its solved position
 };
 
-/** 采样表中的一项：参与每帧输入采样的骨骼 */
+/** One sampled bone: compact index in the pose and its row in the rig input block */
 struct FMiyuraSample
 {
 	FCompactPoseBoneIndex Compact;
@@ -31,95 +31,60 @@ struct FMiyuraSample
 
 struct FMiyuraNodeState
 {
-	MiyuraHost::SkeletonData Skeleton;
+	MiyuraHost::SkeletonData Skeleton;       // reference skeleton in component space
+	MiyuraHost::SkeletonData BuildSkeleton;  // plus the source flags of the snapshot
+	MiyuraHost::SkinData Skin;
 	MiyuraHost::RigRuntime Rt;
 	TArray<FMiyuraOp> Ops;
-	TArray<FTransform> OpComponent;  // 预分配的暂存：各写回项的新组件空间变换
+	TArray<FTransform> OpComponent;  // pre-allocated scratch: new component transform of every write-back entry
 	TArray<FMiyuraSample> Samples;
-	TArray<int32> CompactOfRigBone;  // 每根 rig 骨骼的压缩索引；不在当前 LOD 的为 INDEX_NONE
+	TArray<int32> CompactOfHostBone;  // INDEX_NONE for bones that are not in the current LOD
+	TArray<FVector> RefTranslation;   // reference pose local translation per host bone
+	std::vector<MiyuraHost::MissingSample> Missing;  // rig inputs whose bone the current LOD does not have
 	FMiyuraSnapshotPtr Snapshot;
 	TWeakObjectPtr<UMiyuraRigAsset> AssetUsed;
 	uint32 SeenSerial = 0;
 	double AccumDt = 0.0;
+	double SimTime = 0.0;
 	int64 FrameCounter = 0;
 	bool bPendingReset = true;
 	bool bHaveSkeleton = false;
+	uint32 LastStepFailure = 0;
 	MiyuraHost::BuildReport Report;
+	int32 ClothBoneCount = 0;
 	int32 RebuildCount = 0;
 	int32 HotUpdateCount = 0;
-	int32 RejectedUpdateCount = 0;
-
-	// ---- 组件缩放。UpdateInternal 与 Evaluate 对同一实例由动画系统串行调度，
-	// 仅 bScaleMismatch 用原子标志（Evaluate 置位，下一次 UpdateInternal 取走）。
-	double CompWorld[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};  // 最近一次读到的组件矩阵（FMatrix 布局）
-	double AttemptNorms[3] = {0, 0, 0};  // 上次（含失败的）建会话时组件矩阵三列模长
-	bool bAttempted = false;             // 是否已用组件矩阵尝试过建会话
-	bool bNeedRebuild = false;           // 资产 / 骨骼变化后等待在 UpdateInternal 里（拿到组件矩阵后）建会话
-	bool bNonUniformWarned = false;      // 非均匀缩放警告已打印；缩放变化重建后清除
-	std::atomic<bool> bScaleMismatch{false};  // 上一帧 Step 返回 CODE_SCALE_MISMATCH
-	MiyuraHost::SkeletonData BuildSkeleton;   // 建模用骨架（叠加快照里的骨骼标志）
-	MiyuraHost::SkinData Skin;                // 快照里的蒙皮副本（rig 建模期引用）
-	std::vector<MiyuraRigGrabTarget> GrabScratch;
-	std::vector<MiyuraRigDynamicCollider> DynScratch;
-	bool bDynActive = false;
-	bool bGrabWarned = false;
+	int32 WarmupCount = 0;
+	bool bWarmupLatch = false;
+	FString LastFailure;
+	// statistics of the last step (bCollectStats)
+	bool bHasStats = false;
+	MiyuraHost::FrameStatsRecord Stats{};
+	MiyuraHost::ExtensionStatsRecord ExtStats[4]{};  // X2, X5, X9, X12
+	// debug geometry (bDebugDraw): buffers sized at build time, filled after each step under the lock
+	mutable FCriticalSection DebugLock;
+	std::vector<float> NodeXyz;
+	std::vector<uint32_t> NodeOffset;  // first node of every discovered chain in NodeXyz / 3
+	std::vector<uint32_t> NodeCap;
+	std::vector<uint32_t> NodeCount;   // nodes written by the last step (0: not a core chain)
+	std::vector<MiyuraRigX2EffectiveLink> X2Links;
+	std::vector<MiyuraRigDiagCollider> Colliders;
 };
 
 namespace
 {
-	/** 用快照（重新）建会话与写回表；失败时保持无效状态并写日志 */
-	void ColumnNorms(const double M[16], double Out[3])
+	/** The tables that depend on the bones of the current LOD: what is written back, what is sampled, what is derived */
+	void BindRequiredBones(FMiyuraNodeState& S)
 	{
-		for (int c = 0; c < 3; ++c)
-		{
-			Out[c] = std::sqrt(M[4 * c] * M[4 * c] + M[4 * c + 1] * M[4 * c + 1] + M[4 * c + 2] * M[4 * c + 2]);
-		}
-	}
-
-	/** 用快照和 S.CompWorld（组件世界矩阵，建模期声明）建会话 */
-	void RebuildSession(FMiyuraNodeState& S, const FMiyuraSnapshotPtr& Snap)
-	{
-		S.Rt.Reset();
 		S.Ops.Reset();
 		S.OpComponent.Reset();
-		S.Snapshot = Snap;
-		if (!Snap.IsValid() || !S.bHaveSkeleton)
+		S.Samples.Reset();
+		S.Missing.clear();
+		if (!S.Rt.Valid())
 		{
 			return;
 		}
-		MiyuraHost::BuildInput In = Snap->Input;
-		S.BuildSkeleton = S.Skeleton;
-		S.Skin = Snap->Skin;
-		const bool bSkin = UMiyuraRigAsset::ApplySourceFlags(S.BuildSkeleton, Snap->SkinBones, S.Skin, Snap->AnimatedBones);
-		In.skeleton = &S.BuildSkeleton;
-		In.skin = bSkin ? &S.Skin : nullptr;
-		S.bDynActive = false;
-		S.bGrabWarned = false;
-		In.hasArmatureWorld = true;
-		FMemory::Memcpy(In.armatureWorld, S.CompWorld, sizeof(double) * 16);
-		ColumnNorms(S.CompWorld, S.AttemptNorms);
-		S.bAttempted = true;
-		S.bNeedRebuild = false;
-		S.bNonUniformWarned = false;
-		S.bScaleMismatch.store(false, std::memory_order_relaxed);
-		MiyuraHost::BuildReport Rep;
-		const MiyuraHost::RigFailure F = S.Rt.Build(In, &Rep);
-		S.Report = Rep;
-		++S.RebuildCount;
-		if (!F.Ok())
-		{
-			if (F.code == MIYURA_RIG_CODE_NON_UNIFORM_SCALE)
-			{
-				S.bNonUniformWarned = true;
-				UE_LOG(LogMiyuraNode, Warning,
-				       TEXT("Miyura: component has non-uniform scale or shear, physics disabled until it becomes uniform: %s"),
-				       UTF8_TO_TCHAR(F.Describe().c_str()));
-				return;
-			}
-			UE_LOG(LogMiyuraNode, Warning, TEXT("Miyura: session build failed: %s"), UTF8_TO_TCHAR(F.Describe().c_str()));
-			return;
-		}
-		const MiyuraHost::SlotPlan Plan = MiyuraHost::BuildSlotPlan(S.Rt.OutputBones(), S.Skeleton.parents);
+		const MiyuraHost::SlotPlan Plan = MiyuraHost::BuildSlotPlan(S.Rt.OutputHostBones(), S.Skeleton.parents);
 		if (!Plan.ok)
 		{
 			UE_LOG(LogMiyuraNode, Warning, TEXT("Miyura: skeleton bone order is not parent-first, node disabled"));
@@ -132,20 +97,138 @@ namespace
 		for (size_t k = 0; k < Plan.ops.size(); ++k)
 		{
 			const MiyuraHost::SlotOp& P = Plan.ops[k];
-			const int32 C = S.CompactOfRigBone[static_cast<int32>(P.bone)];
+			const int32 C = S.CompactOfHostBone[P.bone];
 			if (C == INDEX_NONE)
 			{
-				continue;  // 当前 LOD 里不存在的骨骼（其后代同样不存在）
+				continue;  // not in the current LOD (neither are its descendants)
 			}
 			FMiyuraOp Op;
 			Op.Compact = FCompactPoseBoneIndex(C);
 			Op.Slot = P.slot;
-			Op.ParentCompact = FCompactPoseBoneIndex(P.parentBone >= 0 ? S.CompactOfRigBone[P.parentBone] : INDEX_NONE);
+			Op.ParentCompact = FCompactPoseBoneIndex(P.parentBone >= 0 ? S.CompactOfHostBone[P.parentBone] : INDEX_NONE);
 			Op.ParentOp = P.parentOp >= 0 ? Remap[P.parentOp] : INDEX_NONE;
+			Op.HostParent = P.parentBone;
+			Op.bSheet = S.Rt.IsSheetRow(P.slot);
+			const FVector& T = S.RefTranslation[P.bone];
+			Op.RefTranslation[0] = T.X;
+			Op.RefTranslation[1] = T.Y;
+			Op.RefTranslation[2] = T.Z;
 			Remap[static_cast<int32>(k)] = S.Ops.Num();
 			S.Ops.Add(Op);
 		}
 		S.OpComponent.SetNum(S.Ops.Num());
+		const std::vector<int32_t>& Map = S.Rt.SampleMap();
+		for (size_t i = 0; i < Map.size(); ++i)
+		{
+			const int32 C = S.CompactOfHostBone[Map[i]];
+			if (C != INDEX_NONE)
+			{
+				FMiyuraSample Smp;
+				Smp.Compact = FCompactPoseBoneIndex(C);
+				Smp.RigBone = static_cast<int32>(i);
+				S.Samples.Add(Smp);
+			}
+		}
+		std::vector<uint8_t> Present(static_cast<size_t>(S.CompactOfHostBone.Num()), 0u);
+		for (int32 i = 0; i < S.CompactOfHostBone.Num(); ++i)
+		{
+			Present[static_cast<size_t>(i)] = S.CompactOfHostBone[i] != INDEX_NONE ? 1u : 0u;
+		}
+		S.Missing = MiyuraHost::PlanMissingSamples(Map, S.Skeleton, Present);
+	}
+
+	/** (Re)build the session and the write-back tables from the snapshot */
+	void RebuildSession(FMiyuraNodeState& S, const FMiyuraSnapshotPtr& Snap)
+	{
+		S.Rt.Reset();
+		S.Ops.Reset();
+		S.OpComponent.Reset();
+		S.Samples.Reset();
+		S.Snapshot = Snap;
+		S.ClothBoneCount = 0;
+		S.LastStepFailure = 0;
+		if (!Snap.IsValid() || !S.bHaveSkeleton)
+		{
+			return;
+		}
+		MiyuraHost::BuildInput In = Snap->Input;
+		S.BuildSkeleton = S.Skeleton;
+		S.Skin = Snap->Skin;
+		const bool bSkin = UMiyuraRigAsset::ApplySourceFlags(S.BuildSkeleton, Snap->SkinBones, S.Skin, Snap->AnimatedBones);
+		In.skeleton = &S.BuildSkeleton;
+		In.skin = (bSkin && Snap->bMeshFit) ? &S.Skin : nullptr;
+		MiyuraHost::BuildReport Rep;
+		const MiyuraHost::Failure F = S.Rt.Build(In, &Rep);
+		S.Report = Rep;
+		++S.RebuildCount;
+		if (!F.Ok())
+		{
+			S.LastFailure = UTF8_TO_TCHAR(F.Describe().c_str());
+			UE_LOG(LogMiyuraNode, Warning, TEXT("Miyura: session build failed: %s"), *S.LastFailure);
+			return;
+		}
+		S.LastFailure.Reset();
+		{
+			FScopeLock Lock(&S.DebugLock);
+			const size_t Chains = Rep.chainList.size();
+			S.NodeOffset.assign(Chains, 0u);
+			S.NodeCap.assign(Chains, 0u);
+			S.NodeCount.assign(Chains, 0u);
+			uint32_t Total = 0;
+			for (size_t c = 0; c < Chains; ++c)
+			{
+				S.NodeOffset[c] = Total;
+				S.NodeCap[c] = Rep.chainList[c].nodeCount;
+				Total += Rep.chainList[c].nodeCount;
+			}
+			S.NodeXyz.assign(static_cast<size_t>(Total) * 3u, 0.0f);
+			S.X2Links = S.Rt.X2EffectiveLinks();
+			S.Colliders = S.Rt.DiagColliders();
+		}
+		BindRequiredBones(S);
+		if (!S.Rt.Valid())
+		{
+			return;
+		}
+		S.ClothBoneCount = static_cast<int32>(S.Rt.ClothBones().size());
+	}
+
+	/** Take what changed in the asset since the session last looked; true when the session was rebuilt */
+	bool SyncAsset(FMiyuraNodeState& S, UMiyuraRigAsset* RigAsset)
+	{
+		// The snapshot is an immutable object made on the game thread; an unchanged serial costs nothing here
+		const uint32 Serial = RigAsset->GetSnapshotSerial();
+		if (Serial == S.SeenSerial && S.AssetUsed.Get() == RigAsset)
+		{
+			return false;
+		}
+		S.SeenSerial = Serial;
+		const FMiyuraSnapshotPtr New = RigAsset->GetSnapshot();
+		// A presets-only change keeps the session: the rig rebuilds the model and the session takes the new parameters
+		// (state kept, no reset). Anything else, or a refused update, rebuilds the session.
+		if (S.AssetUsed.Get() == RigAsset && S.Rt.Valid() && S.Snapshot.IsValid() && New.IsValid() &&
+		    S.Snapshot->bMeshFit == New->bMeshFit && S.Snapshot->SkinBones == New->SkinBones && S.Snapshot->AnimatedBones == New->AnimatedBones &&
+		    S.Snapshot->Skin.positions == New->Skin.positions && S.Snapshot->Skin.weights == New->Skin.weights &&
+		    MiyuraHost::SameBuildExceptPresets(S.Snapshot->Input, New->Input))
+		{
+			if (S.Snapshot->Input.presetsJson == New->Input.presetsJson)
+			{
+				S.Snapshot = New;
+				return false;
+			}
+			const MiyuraHost::Failure F = S.Rt.UpdatePresets(New->Input.presetsJson);
+			if (F.Ok())
+			{
+				S.Snapshot = New;
+				++S.HotUpdateCount;
+				return false;
+			}
+			UE_LOG(LogMiyuraNode, Log, TEXT("Miyura: presets need a new session: %s"), UTF8_TO_TCHAR(F.Describe().c_str()));
+		}
+		S.AssetUsed = RigAsset;
+		RebuildSession(S, New);
+		S.bPendingReset = true;
+		return true;
 	}
 }
 
@@ -169,14 +252,128 @@ FMiyuraNodeDiag FAnimNode_MiyuraRig::GetDiag() const
 	if (State.IsValid())
 	{
 		D.bSessionValid = State->Rt.Valid();
-		D.BuiltChains = static_cast<int32>(State->Report.builtChains);
+		D.BuiltChains = static_cast<int32>(State->Report.chains);
+		D.BuiltSheets = static_cast<int32>(State->Report.sheets);
 		D.OutputBones = static_cast<int32>(State->Report.outputBones);
+		D.ClothBones = State->ClothBoneCount;
 		D.RebuildCount = State->RebuildCount;
 		D.HotUpdateCount = State->HotUpdateCount;
-		D.RejectedUpdateCount = State->RejectedUpdateCount;
+		D.WarmupCount = State->WarmupCount;
+		D.LastFailure = State->LastFailure;
+		D.bHasStats = State->bHasStats;
+		if (State->bHasStats)
+		{
+			const MiyuraHost::FrameStatsRecord& St = State->Stats;
+			D.TotalSteps = St.total_steps_completed;
+			D.SaturationMask = St.saturation_mask;
+			D.ConflictCount = St.conflict_count;
+			D.ActiveColliders = St.active_colliders;
+			for (float R : St.max_residual)
+			{
+				D.MaxResidual = FMath::Max(D.MaxResidual, R);
+			}
+			D.X2ActiveLinks = State->ExtStats[0].words[0];
+			D.X2PulledPairs = State->ExtStats[0].words[1];
+			D.X5Jumps = State->ExtStats[1].words[2];
+			D.X9HitPairs = State->ExtStats[2].words[1];
+			D.X12Hits = State->ExtStats[3].words[0] + State->ExtStats[3].words[1];
+		}
 	}
 	return D;
 }
+
+bool FAnimNode_MiyuraRig::SaveState(TArray<uint8>& Out) const
+{
+	Out.Reset();
+	if (!State.IsValid() || !State->Rt.Valid())
+	{
+		return false;
+	}
+	std::vector<uint8_t> Buf;
+	if (!State->Rt.SaveState(Buf).Ok())
+	{
+		return false;
+	}
+	Out.Append(Buf.data(), static_cast<int32>(Buf.size()));
+	return true;
+}
+
+bool FAnimNode_MiyuraRig::RestoreState(const TArray<uint8>& In)
+{
+	if (!State.IsValid() || !State->Rt.Valid())
+	{
+		return false;
+	}
+	const std::vector<uint8_t> Buf(In.GetData(), In.GetData() + In.Num());
+	const MiyuraHost::Failure F = State->Rt.LoadState(Buf);
+	if (!F.Ok())
+	{
+		State->LastFailure = UTF8_TO_TCHAR(F.Describe().c_str());
+		return false;
+	}
+	State->bPendingReset = false;
+	return true;
+}
+
+bool FAnimNode_MiyuraRig::GetDebugGeometry(FMiyuraNodeDebug& Out) const
+{
+	Out = FMiyuraNodeDebug();
+	if (!State.IsValid() || !State->Rt.Valid())
+	{
+		return false;
+	}
+	const FMiyuraNodeState& S = *State;
+	FScopeLock Lock(&S.DebugLock);
+	auto Node = [&](size_t Chain, uint32_t K)
+	{
+		const float* P = &S.NodeXyz[(static_cast<size_t>(S.NodeOffset[Chain]) + K) * 3u];
+		return FVector(P[0], P[1], P[2]);
+	};
+	for (size_t c = 0; c < S.NodeCount.size(); ++c)
+	{
+		for (uint32_t k = 1; k < S.NodeCount[c]; ++k)
+		{
+			Out.ChainLines.Add(Node(c, k - 1));
+			Out.ChainLines.Add(Node(c, k));
+		}
+	}
+	for (const MiyuraRigX2EffectiveLink& L : S.X2Links)
+	{
+		const size_t A = L.link.chain_a, B = L.link.chain_b;
+		if (A >= S.NodeCount.size() || B >= S.NodeCount.size())
+		{
+			continue;
+		}
+		for (uint32_t k = 0; k < L.link.pair_count; ++k)
+		{
+			const uint32_t Depth = L.link.first_depth + k;
+			if (Depth < S.NodeCount[A] && Depth < S.NodeCount[B])
+			{
+				Out.X2Lines.Add(Node(A, Depth));
+				Out.X2Lines.Add(Node(B, Depth));
+			}
+		}
+	}
+	const std::vector<int32_t>& Map = S.Rt.SampleMap();
+	for (const MiyuraRigDiagCollider& C : S.Colliders)
+	{
+		FMiyuraNodeDebug::FCollider X;
+		X.A = FVector(C.point_a[0], C.point_a[1], C.point_a[2]);
+		X.B = FVector(C.point_b[0], C.point_b[1], C.point_b[2]);
+		X.Radius = C.effective_radius;
+		X.Bone = (C.bone_a >= 0 && static_cast<size_t>(C.bone_a) < Map.size()) ? Map[static_cast<size_t>(C.bone_a)] : -1;
+		X.Zones = C.zone_layer_mask;
+		Out.Colliders.Add(X);
+	}
+	const size_t N = S.Skeleton.Count();
+	Out.RestOfBone.SetNum(static_cast<int32>(N));
+	for (size_t i = 0; i < N; ++i)
+	{
+		FMemory::Memcpy(&Out.RestOfBone[static_cast<int32>(i)].M[0][0], &S.Skeleton.restMatrices[i * 16u], sizeof(double) * 16);
+	}
+	return true;
+}
+
 
 void FAnimNode_MiyuraRig::ResetDynamics(ETeleportType InTeleportType)
 {
@@ -193,44 +390,53 @@ void FAnimNode_MiyuraRig::InitializeBoneReferences(const FBoneContainer& Require
 		State = MakeShared<FMiyuraNodeState>();
 	}
 	FMiyuraNodeState& S = *State;
-	S.Rt.Reset();
-	S.Ops.Reset();
-	S.Samples.Reset();
-	S.Skeleton = MiyuraHost::SkeletonData();
-	S.bHaveSkeleton = false;
 
-	// 一次性（非帧循环）：取参考骨架的组件空间静止姿态（与编辑期工具共用同一搬运函数）
+	// One-off (not per frame): the reference skeleton's component-space rest pose, shared with the editor tools
 	const FReferenceSkeleton& Ref = RequiredBones.GetReferenceSkeleton();
 	const int32 N = Ref.GetNum();
+	MiyuraHost::SkeletonData Now;
+	if (N > 0)
+	{
+		MiyuraMakeSkeletonData(Ref, Now);
+	}
+	// Also called on every LOD switch: the physics carries on when only the required bones changed
+	const bool bKeep = N > 0 && MiyuraHost::CanKeepSession(S.Rt.Valid(), S.Skeleton, Now, S.AssetUsed.Get(), RigAsset.Get());
+	if (!bKeep)
+	{
+		S.Rt.Reset();
+	}
+	S.Ops.Reset();
+	S.Samples.Reset();
+	S.Missing.clear();
+	S.bHaveSkeleton = false;
+	S.Skeleton = MoveTemp(Now);
 	if (N <= 0)
 	{
 		return;
 	}
-	MiyuraMakeSkeletonData(Ref, S.Skeleton);
-	S.CompactOfRigBone.SetNum(N);
+	S.CompactOfHostBone.SetNum(N);
+	S.RefTranslation.SetNum(N);
 	for (int32 i = 0; i < N; ++i)
 	{
-		const FCompactPoseBoneIndex C = RequiredBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(i));
-		S.CompactOfRigBone[i] = C.GetInt();
-		if (C.GetInt() != INDEX_NONE)
-		{
-			FMiyuraSample Smp;
-			Smp.Compact = C;
-			Smp.RigBone = i;
-			S.Samples.Add(Smp);
-		}
+		S.CompactOfHostBone[i] = RequiredBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(i)).GetInt();
+		S.RefTranslation[i] = Ref.GetRefBonePose()[i].GetTranslation();
 	}
 	S.bHaveSkeleton = true;
-
-	if (RigAsset)
+	if (bKeep)
 	{
-		// 这里拿不到组件变换：只记下快照并标记延迟重建，会话在下一次 UpdateInternal 里用组件矩阵建
-		S.AssetUsed = RigAsset;
-		S.SeenSerial = RigAsset->GetSnapshotSerial();
-		S.Snapshot = RigAsset->GetSnapshot();
-		S.bNeedRebuild = true;
+		if (!SyncAsset(S, RigAsset))  // a rebuild binds by itself
+		{
+			BindRequiredBones(S);
+		}
+		return;
 	}
 	S.bPendingReset = true;
+	if (RigAsset)
+	{
+		S.AssetUsed = RigAsset;
+		S.SeenSerial = RigAsset->GetSnapshotSerial();
+		RebuildSession(S, RigAsset->GetSnapshot());
+	}
 }
 
 void FAnimNode_MiyuraRig::UpdateInternal(const FAnimationUpdateContext& Context)
@@ -246,72 +452,11 @@ void FAnimNode_MiyuraRig::UpdateInternal(const FAnimationUpdateContext& Context)
 	{
 		return;
 	}
-	// 组件缩放：读组件世界矩阵（与每帧 arm world 同格式）。首次、缩放相对变化 > 1e-3、或上一帧 Step 报 506 时，
-	// 用新的组件矩阵声明重建会话（游戏 / 动画线程里重建，与资产变化重建同一机制）。
-	{
-		const FMatrix W = Context.AnimInstanceProxy->GetComponentTransform().ToMatrixWithScale();
-		static_assert(sizeof(W.M) == sizeof(double) * 16, "FMatrix must be 16 doubles");
-		FMemory::Memcpy(S.CompWorld, &W.M[0][0], sizeof(double) * 16);
-		double Norms[3];
-		ColumnNorms(S.CompWorld, Norms);
-		bool bScaleRebuild = S.bNeedRebuild || !S.bAttempted || S.bScaleMismatch.exchange(false, std::memory_order_relaxed);
-		for (int c = 0; c < 3 && !bScaleRebuild; ++c)
-		{
-			bScaleRebuild = MiyuraHost::ScaleChanged(S.AttemptNorms[c], Norms[c]);
-		}
-		if (bScaleRebuild)
-		{
-			S.SeenSerial = RigAsset->GetSnapshotSerial();
-			S.AssetUsed = RigAsset;
-			RebuildSession(S, RigAsset->GetSnapshot());
-			S.bPendingReset = true;
-			return;
-		}
-	}
-	// 资产快照检查：序号不变时无锁无开销；变化时由本实例自己在此线程热更新或重建
-	// （快照是游戏线程生成的不可变对象，这里不读任何 UObject 属性）
-	const uint32 Serial = RigAsset->GetSnapshotSerial();
-	if (Serial == S.SeenSerial && S.AssetUsed.Get() == RigAsset.Get())
-	{
-		return;
-	}
-	// 换了另一个资产对象时修订号没有可比性：一律重建（修订号只在同一资产内单调）
-	const bool bSameAsset = S.AssetUsed.Get() == RigAsset.Get();
-	S.SeenSerial = Serial;
-	S.AssetUsed = RigAsset;
-	FMiyuraSnapshotPtr Snap = RigAsset->GetSnapshot();
-	if (!Snap.IsValid())
-	{
-		return;
-	}
-	const bool bSameTopology = bSameAsset && S.Snapshot.IsValid() && S.Rt.Valid() && S.Snapshot->TopologyRevision == Snap->TopologyRevision;
-	if (bSameTopology)
-	{
-		MiyuraHost::RigFailure F;
-		const MiyuraHost::RigRuntime::UpdateResult R = S.Rt.UpdateParams(Snap->Input.presetsJson, &F);
-		if (R == MiyuraHost::RigRuntime::UpdateResult::Hot)
-		{
-			++S.HotUpdateCount;
-			S.Snapshot = Snap;
-			return;
-		}
-		if (R == MiyuraHost::RigRuntime::UpdateResult::Failed)
-		{
-			++S.RejectedUpdateCount;
-			UE_LOG(LogMiyuraNode, Warning, TEXT("Miyura: parameter update rejected: %s"), UTF8_TO_TCHAR(F.Describe().c_str()));
-			S.Snapshot = Snap;  // 保留旧会话，不重复报错
-			return;
-		}
-		// NeedsRebuild：rig 不支持热更新或拓扑变化，落入重建
-	}
-	RebuildSession(S, Snap);
-	S.bPendingReset = true;
+	SyncAsset(S, RigAsset);
 }
 
 bool FAnimNode_MiyuraRig::IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones)
 {
-	// 注意：SkeletalControlBase 只在本函数为真时调用 UpdateInternal，而会话正是在 UpdateInternal 里（拿到组件矩阵后）建的；
-	// 因此骨架就绪且有资产即为真，会话尚未建成时 EvaluateSkeletalControl_AnyThread 不输出任何骨骼（保持输入姿态）。
 	return RigAsset != nullptr && State.IsValid() && State->bHaveSkeleton;
 }
 
@@ -324,114 +469,128 @@ void FAnimNode_MiyuraRig::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 	}
 	FMiyuraNodeState& S = *State;
 
-	// 1) 整块采样：组件空间骨骼矩阵 -> 预分配的扁平 double 缓冲（FMatrix 内存布局 = rig 列主序）
+	// 1) Sample the component-space bone matrices into the pre-allocated block (FMatrix memory layout = the library's input layout)
 	double* In = S.Rt.InMatrices();
 	for (const FMiyuraSample& Smp : S.Samples)
 	{
 		const FMatrix M = Output.Pose.GetComponentSpaceTransform(Smp.Compact).ToMatrixWithScale();
 		FMemory::Memcpy(In + static_cast<size_t>(Smp.RigBone) * 16u, &M.M[0][0], sizeof(double) * 16);
 	}
+	for (const MiyuraHost::MissingSample& Miss : S.Missing)
+	{
+		const FCompactPoseBoneIndex Ancestor(S.CompactOfHostBone[Miss.ancestor]);
+		const FMatrix M = Output.Pose.GetComponentSpaceTransform(Ancestor).ToMatrixWithScale();
+		MiyuraHost::Multiply(Miss.relative, &M.M[0][0], In + static_cast<size_t>(Miss.row) * 16u);
+	}
 	{
 		const FMatrix W = Output.AnimInstanceProxy->GetComponentTransform().ToMatrixWithScale();
 		FMemory::Memcpy(S.Rt.ArmWorld(), &W.M[0][0], sizeof(double) * 16);
 	}
 
-	// 2) 步进
+	// Immediate warm-up on the rising edge of bWarmupNow (from the pose just sampled; skipped on a reset frame)
+	if (bWarmupNow && !S.bWarmupLatch && !S.bPendingReset && !bResetDynamics)
+	{
+		const MiyuraHost::Failure W = S.Rt.Warmup(static_cast<uint32_t>(FMath::Clamp(WarmupNowSteps, 1, 600)));
+		if (W.Ok())
+		{
+			++S.WarmupCount;
+		}
+		else
+		{
+			S.LastFailure = UTF8_TO_TCHAR(W.Describe().c_str());
+		}
+	}
+	S.bWarmupLatch = bWarmupNow;
+
+	// 2) Step
+	const float Dt = static_cast<float>(S.AccumDt * static_cast<double>(FMath::Max(TimeScale, 0.0f)));
+	S.AccumDt = 0.0;
+	S.SimTime += static_cast<double>(Dt);
 	MiyuraHost::FrameParams P;
 	P.frameIndex = S.FrameCounter++;
-	P.dtSeconds = static_cast<float>(S.AccumDt);
-	S.AccumDt = 0.0;
-	P.timeScale = TimeScale;
+	P.simTimeSeconds = S.SimTime;
+	P.dtSeconds = Dt;
+	P.reset = S.bPendingReset || bResetDynamics;
+	P.pause = bPause;
+	P.diagResiduals = bCollectStats;
+	P.linearInertiaOverride = bOverrideLinearInertia ? FMath::Clamp(LinearInertiaOverride, 0.0f, 1.0f) : -1.0f;
 	P.wind[0] = static_cast<float>(GlobalWind.X);
 	P.wind[1] = static_cast<float>(GlobalWind.Y);
 	P.wind[2] = static_cast<float>(GlobalWind.Z);
-	P.blendWeight = FMath::Clamp(BlendWeight, 0.0f, 1.0f);
-	P.reset = S.bPendingReset;
-	P.turbulence = bEnableWindTurbulence;
-	P.pause = bPause;
-	P.skip = bSkip;
-	P.moveCancelOverride = FMath::Clamp(MoveCancel, 0.0f, 1.0f);
+	P.gustAmplitude = FMath::Max(GustAmplitude, 0.0f);
+	P.gustFrequencyHz = FMath::Max(GustFrequencyHz, 0.0f);
 	S.bPendingReset = false;
-
-	// 每帧输入（一次性）：抓取目标、动态碰撞体。UE 世界坐标原样交给 rig（轴系 / 单位由 UE5 宿主预置处理）
-	if (GrabTargets.Num() > 0)
-	{
-		S.GrabScratch.clear();
-		const FReferenceSkeleton& RefSk = Output.Pose.GetPose().GetBoneContainer().GetReferenceSkeleton();
-		for (const FMiyuraGrabTarget& G : GrabTargets)
-		{
-			const int32 Bone = RefSk.FindBoneIndex(G.Bone);  // rig 骨序 = 参考骨架序
-			if (Bone == INDEX_NONE)
-			{
-				continue;
-			}
-			MiyuraRigGrabTarget T;
-			FMemory::Memzero(T);
-			T.bone = static_cast<uint32>(Bone);
-			T.flags = static_cast<uint32>(G.Flags);
-			T.position[0] = G.Position.X;
-			T.position[1] = G.Position.Y;
-			T.position[2] = G.Position.Z;
-			T.weight = FMath::Clamp(G.Weight, 0.0f, 1.0f);
-			T.max_pull_distance = G.MaxPullDistance;
-			S.GrabScratch.push_back(T);
-		}
-		const MiyuraHost::RigFailure GF = S.Rt.SetGrabTargets(S.GrabScratch);
-		if (!GF.Ok() && !S.bGrabWarned)
-		{
-			S.bGrabWarned = true;
-			UE_LOG(LogMiyuraNode, Warning, TEXT("Miyura: grab targets rejected: %s"), UTF8_TO_TCHAR(GF.Describe().c_str()));
-		}
-	}
-	if (DynamicColliders.Num() > 0 || S.bDynActive)
-	{
-		S.DynScratch.clear();
-		for (const FMiyuraDynamicCollider& D : DynamicColliders)
-		{
-			MiyuraRigDynamicCollider C;
-			FMemory::Memzero(C);
-			C.type = static_cast<uint32>(FMath::Clamp(D.Type, 1, 5));
-			C.radius = FMath::Max(D.Radius, 0.0f);
-			C.friction = FMath::Max(D.Friction, 0.0f);
-			for (int k = 0; k < 3; ++k)
-			{
-				C.point_a[k] = D.PointA[k];
-				C.point_b[k] = C.type == 1u ? 0.0 : D.PointB[k];
-			}
-			S.DynScratch.push_back(C);
-		}
-		S.Rt.SetDynamicColliders(S.DynScratch);
-		S.bDynActive = !S.DynScratch.empty();
-	}
-	const MiyuraHost::RigFailure F = S.Rt.Step(P);
+	const MiyuraHost::Failure F = S.Rt.Step(P);
 	if (!F.Ok())
 	{
-		// rig 保证失败时不写输出；本帧不改动姿态
-		if (F.code == MIYURA_RIG_CODE_SCALE_MISMATCH)
+		// The rig writes nothing on failure: keep the input pose, report each distinct code once
+		if (F.code != S.LastStepFailure)
 		{
-			S.bScaleMismatch.store(true, std::memory_order_relaxed);  // 下一次 UpdateInternal 用当前组件矩阵重建
-		}
-		else if (F.code == MIYURA_RIG_CODE_NON_UNIFORM_SCALE && !S.bNonUniformWarned)
-		{
-			S.bNonUniformWarned = true;  // 只打一次，直到缩放改变触发重建
-			UE_LOG(LogMiyuraNode, Warning, TEXT("Miyura: component scale is non-uniform or sheared, keeping input pose: %s"),
-			       UTF8_TO_TCHAR(F.Describe().c_str()));
+			S.LastStepFailure = F.code;
+			S.LastFailure = UTF8_TO_TCHAR(F.Describe().c_str());
+			UE_LOG(LogMiyuraNode, Warning, TEXT("Miyura: step failed, keeping the input pose: %s"), *S.LastFailure);
 		}
 		return;
 	}
+	S.LastStepFailure = 0;
+	if (bCollectStats)
+	{
+		S.bHasStats = S.Rt.ReadFrameStats(0u, -1, S.Stats);
+		static const uint32_t Ids[4] = {2u, 5u, 9u, 12u};
+		for (int k = 0; k < 4; ++k)
+		{
+			S.Rt.ReadExtensionStats(Ids[k], -1, S.ExtStats[k]);  // zero when the extension is not in the session
+		}
+	}
+	if (bDebugDraw)
+	{
+		FScopeLock Lock(&S.DebugLock);
+		for (size_t c = 0; c < S.NodeCap.size(); ++c)
+		{
+			S.NodeCount[c] = S.NodeCap[c] ? S.Rt.ChainNodes(static_cast<uint32_t>(c), &S.NodeXyz[static_cast<size_t>(S.NodeOffset[c]) * 3u], S.NodeCap[c]) : 0u;
+		}
+	}
 
-	// 3) 写回：局部旋转来自输出槽位；其余各项只随父骨重算组件空间（引擎 API 完成复合）
+	// 3) Write back: local rotation from the output row, for cloth sheets the local translation too; every other entry only
+	// follows its parent (the engine composes the transforms)
 	const float* Q = S.Rt.OutQuats();
+	const float* Pos = S.Rt.OutPositions();
+	const FVector ComponentScale = Output.AnimInstanceProxy->GetComponentTransform().GetScale3D();
+	const double CompScale[3] = {ComponentScale.X, ComponentScale.Y, ComponentScale.Z};
+	const float Weight = FMath::Clamp(BlendWeight, 0.0f, 1.0f);
 	OutBoneTransforms.Reserve(S.Ops.Num());
 	for (int32 k = 0; k < S.Ops.Num(); ++k)
 	{
 		const FMiyuraOp& Op = S.Ops[k];
 		FTransform Local = Output.Pose.GetLocalSpaceTransform(Op.Compact);
-		if (Op.Slot >= 0)
+		if (Op.Slot >= 0 && Weight > 0.0f)
 		{
 			const float* q = Q + static_cast<size_t>(Op.Slot) * 4u;  // xyzw
-			Local.SetRotation(FQuat(q[0], q[1], q[2], q[3]));
+			FQuat Phys(q[0], q[1], q[2], q[3]);
+			Phys.Normalize();
+			Local.SetRotation(Weight >= 1.0f ? Phys : FQuat::Slerp(Local.GetRotation(), Phys, Weight));
 			Local.NormalizeRotation();
+		}
+		if (Weight > 0.0f && Op.Slot >= 0)
+		{
+			// A solved position comes first; the reference translation is for the other simulated bones
+			double Solved[3];
+			bool bSolved = false;
+			if (Op.bSheet && (Op.ParentOp >= 0 || Op.ParentCompact.GetInt() != INDEX_NONE))
+			{
+				const FVector Scale = Op.ParentOp >= 0 ? S.OpComponent[Op.ParentOp].GetScale3D()
+				                                       : Output.Pose.GetComponentSpaceTransform(Op.ParentCompact).GetScale3D();
+				const double ParentScale[3] = {Scale.X, Scale.Y, Scale.Z};
+				bSolved = MiyuraHost::SolvedTranslation(Op.bSheet, Op.HostParent, Pos + static_cast<size_t>(Op.Slot) * 3u, CompScale, ParentScale, Solved);
+			}
+			if (bSolved || MiyuraHost::TakesReferenceTranslation(bUseReferenceTranslation, Op.Slot, Op.HostParent))
+			{
+				const FVector T = Local.GetTranslation();
+				const double Anim[3] = {T.X, T.Y, T.Z};
+				double Out[3];
+				MiyuraHost::BlendTranslation(Anim, bSolved ? Solved : Op.RefTranslation, Weight, Out);
+				Local.SetTranslation(FVector(Out[0], Out[1], Out[2]));
+			}
 		}
 		FTransform Comp = Local;
 		if (Op.ParentOp >= 0)

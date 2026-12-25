@@ -1,0 +1,218 @@
+{
+  "schema_version": 2,
+  "presets": [
+    {
+      "name": "long_hair",
+      "label": "长发",
+      "solver_kind": "chain.hair_snappy",
+      "chain": {
+        "stiffness_rate": 24.0,
+        "damping_rate": 43.2,
+        "gravity_scale": 0.55,
+        "wind_response": 0.4,
+        "collision_margin_m": 0.003,
+        "angle_limit_softness": 0.6,
+        "root_linear_inertia_scale": 0.6,
+        "root_angular_inertia_scale": 0.85
+      },
+      "nodes": {
+        "radius_m": {"keys": [[0, 0.02], [1, 0.015]]},
+        "mass_kg": 0.02,
+        "stiffness_mul": {"keys": [[0, 2.5], [1, 1.0]]},
+        "damping_mul": {"keys": [[0, 2.5], [1, 1.0]]},
+        "cone_limit_rad": 0.7
+      }
+    },
+    {
+      "name": "short_hair",
+      "label": "短发",
+      "solver_kind": "chain.hair_snappy",
+      "chain": {
+        "stiffness_rate": 24.0,
+        "damping_rate": 43.2,
+        "gravity_scale": 0.7,
+        "wind_response": 0.3,
+        "collision_margin_m": 0.003,
+        "angle_limit_softness": 0.6,
+        "root_linear_inertia_scale": 0.6,
+        "root_angular_inertia_scale": 0.85
+      },
+      "nodes": {
+        "radius_m": 0.012,
+        "mass_kg": 0.01,
+        "stiffness_mul": {"keys": [[0, 2.5], [1, 1.0]]},
+        "damping_mul": {"keys": [[0, 2.5], [1, 1.0]]},
+        "cone_limit_rad": 0.5
+      }
+    },
+    {
+      "name": "ponytail",
+      "label": "马尾",
+      "solver_kind": "chain.hair_snappy",
+      "chain": {
+        "stiffness_rate": 24.0,
+        "damping_rate": 43.2,
+        "gravity_scale": 0.55,
+        "wind_response": 0.4,
+        "collision_margin_m": 0.003,
+        "angle_limit_softness": 0.6,
+        "root_linear_inertia_scale": 0.6,
+        "root_angular_inertia_scale": 0.85
+      },
+      "nodes": {
+        "radius_m": {"keys": [[0, 0.022], [1, 0.015]]},
+        "mass_kg": 0.02,
+        "stiffness_mul": {"keys": [[0, 2.5], [1, 1.0]]},
+        "damping_mul": {"keys": [[0, 2.5], [1, 1.0]]},
+        "cone_limit_rad": 0.7
+      }
+    },
+    {
+      "name": "twintail",
+      "label": "双马尾",
+      "solver_kind": "chain.hair_snappy",
+      "chain": {
+        "stiffness_rate": 24.0,
+        "damping_rate": 43.2,
+        "gravity_scale": 0.55,
+        "wind_response": 0.4,
+        "collision_margin_m": 0.003,
+        "angle_limit_softness": 0.6,
+        "root_linear_inertia_scale": 0.6,
+        "root_angular_inertia_scale": 0.85
+      },
+      "nodes": {
+        "radius_m": {"keys": [[0, 0.02], [1, 0.012]]},
+        "mass_kg": 0.02,
+        "stiffness_mul": {"keys": [[0, 2.5], [1, 1.0]]},
+        "damping_mul": {"keys": [[0, 2.5], [1, 1.0]]},
+        "cone_limit_rad": 0.7
+      }
+    },
+    {
+      "name": "accessory",
+      "label": "饰品",
+      "solver_kind": "chain.semi_rigid_pendant",
+      "chain": {
+        "stiffness_rate": 10.3923,
+        "damping_rate": 18.7061,
+        "gravity_scale": 0.8,
+        "wind_response": 0.7,
+        "collision_margin_m": 0.002,
+        "angle_limit_softness": 0.6,
+        "root_linear_inertia_scale": 0.7,
+        "root_angular_inertia_scale": 0.9
+      },
+      "nodes": {
+        "radius_m": 0.01,
+        "mass_kg": 0.03,
+        "cone_limit_rad": 0.6
+      }
+    },
+    {
+      "name": "stiff_accessory",
+      "label": "硬质饰品",
+      "solver_kind": "chain.semi_rigid_pendant",
+      "chain": {
+        "stiffness_rate": 35.4965,
+        "damping_rate": 11.9071,
+        "gravity_scale": 1.0,
+        "wind_response": 0.15,
+        "collision_margin_m": 0.002
+      },
+      "nodes": {
+        "radius_m": 0.01,
+        "mass_kg": 0.05
+      }
+    },
+    {
+      "name": "breast",
+      "label": "胸部",
+      "solver_kind": "chain.semi_rigid_pendant",
+      "chain": {
+        "stiffness_rate": 23.2379,
+        "damping_rate": 11.9071,
+        "gravity_scale": 1.0,
+        "wind_response": 0.0,
+        "collision_margin_m": 0.002
+      },
+      "nodes": {
+        "radius_m": 0.04,
+        "mass_kg": 0.3
+      }
+    },
+    {
+      "name": "ribbon",
+      "label": "丝带",
+      "solver_kind": "chain.soft_ribbon",
+      "fabric_tier": "silk_chiffon",
+      "chain": {
+        "stiffness_rate": 12.0,
+        "wind_response": 0.6,
+        "collision_margin_m": 0.003,
+        "damping_rate": 20.4,
+        "gravity_scale": 0.5,
+        "angle_limit_softness": 0.6,
+        "root_linear_inertia_scale": 0.7,
+        "root_angular_inertia_scale": 0.9
+      },
+      "nodes": {
+        "radius_m": 0.008,
+        "mass_kg": 0.01,
+        "stiffness_mul": {"keys": [[0, 1.8], [1, 0.8]]},
+        "damping_mul": {"keys": [[0, 1.8], [1, 0.8]]},
+        "cone_limit_rad": 0.9
+      }
+    },
+    {
+      "name": "cloth_strip",
+      "label": "布条",
+      "solver_kind": "chain.soft_ribbon",
+      "fabric_tier": "cotton_linen",
+      "chain": {
+        "stiffness_rate": 14.0,
+        "gravity_scale": 0.8,
+        "wind_response": 0.5,
+        "collision_margin_m": 0.003,
+        "damping_rate": 25.2,
+        "angle_limit_softness": 0.6,
+        "root_linear_inertia_scale": 0.7,
+        "root_angular_inertia_scale": 0.9
+      },
+      "nodes": {
+        "radius_m": 0.01,
+        "mass_kg": 0.02,
+        "cone_limit_rad": 0.6
+      }
+    },
+    {
+      "name": "skirt",
+      "label": "裙摆",
+      "solver_kind": "cloth_sheet.closed_ring",
+      "fabric_tier": "cotton_linen",
+      "sheet": {
+        "subdiv_level": 1,
+        "xpbd_iterations": 4,
+        "thickness_m": 0.004,
+        "surface_friction": 0.2,
+        "wind_response": 0.5,
+        "collision_margin_m": 0.002,
+        "auto_warp_subdiv": true
+      }
+    },
+    {
+      "name": "cape",
+      "label": "披风",
+      "solver_kind": "cloth_sheet.open_sheet",
+      "fabric_tier": "cotton_linen",
+      "sheet": {
+        "xpbd_iterations": 4,
+        "thickness_m": 0.004,
+        "surface_friction": 0.2,
+        "wind_response": 0.5,
+        "collision_margin_m": 0.002,
+        "auto_warp_subdiv": true
+      }
+    }
+  ]
+}

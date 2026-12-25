@@ -3,14 +3,17 @@
 #include "MiyuraRigAsset.h"
 
 #include "AnimationRuntime.h"
+#include "Engine/Engine.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #if WITH_EDITOR
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/Skeleton.h"
@@ -18,19 +21,12 @@
 #include "Rendering/SkeletalMeshModel.h"
 #endif
 
-#include <cstdlib>
 #include <unordered_map>
 
 DEFINE_LOG_CATEGORY_STATIC(LogMiyuraAsset, Log, All);
 
 namespace
 {
-	const std::vector<MiyuraHost::ParamMeta>& ParamMetaTable()
-	{
-		static const std::vector<MiyuraHost::ParamMeta> Table = MiyuraHost::LoadParamMeta();
-		return Table;
-	}
-
 	std::string ToUtf8(const FString& S)
 	{
 		FTCHARToUTF8 Conv(*S);
@@ -47,25 +43,6 @@ namespace
 		return FString(UTF8_TO_TCHAR(S.c_str()));
 	}
 
-	const MiyuraHost::ParamMeta* FindMeta(const FString& Name)
-	{
-		const std::string Key = ToUtf8(Name);
-		for (const MiyuraHost::ParamMeta& M : ParamMetaTable())
-		{
-			if (M.name == Key)
-			{
-				return &M;
-			}
-		}
-		return nullptr;
-	}
-
-	bool IsInstanceParam(const FString& Name)
-	{
-		const MiyuraHost::ParamMeta* M = FindMeta(Name);
-		return M && (M->info.flags & MIYURA_RIG_PARAM_FLAG_INSTANCE) != 0;
-	}
-
 	TSharedPtr<FJsonObject> ParseObject(const FString& Text)
 	{
 		TSharedPtr<FJsonObject> Root;
@@ -77,23 +54,42 @@ namespace
 		return Root;
 	}
 
-	/** .miyura 资产（schema "miyura.asset/N"）与 rig 预设 JSON 的区分：扩展名或文本头 */
+	/** A `.miyura` document ("schema": "miyura.asset/N") versus a presets document: by extension or by the text head */
 	bool LooksLikeMiyuraAsset(const FString& Path, const FString& Text)
 	{
 		return FPaths::GetExtension(Path).Equals(TEXT("miyura"), ESearchCase::IgnoreCase) || Text.Left(512).Contains(TEXT("\"miyura.asset/"));
 	}
 
-	/** 实例级扩展参数名 "x10.max_targets_per_frame" -> (10, "max_targets_per_frame") */
-	bool SplitExtName(const FString& Name, uint32& OutId, std::string& OutField)
+	const TCHAR* FabricName(EMiyuraFabricTier Tier)
 	{
-		FString Left, Right;
-		if (!Name.Split(TEXT("."), &Left, &Right) || Left.Len() < 2 || (Left[0] != TCHAR('x') && Left[0] != TCHAR('X')))
+		switch (Tier)
 		{
-			return false;
+			case EMiyuraFabricTier::SilkChiffon: return TEXT("silk_chiffon");
+			case EMiyuraFabricTier::DenimWool: return TEXT("denim_wool");
+			case EMiyuraFabricTier::LeatherArmor: return TEXT("leather_armor");
+			default: return TEXT("cotton_linen");
 		}
-		OutId = static_cast<uint32>(FCString::Atoi(*Left.Mid(1)));
-		OutField = ToUtf8(Right);
-		return OutId > 0 && !OutField.empty();
+	}
+
+	/** Bone names of a `.miyura` document in document order (the session's skeleton order in asset mode) */
+	void ReadAssetBoneNames(const FString& Text, std::vector<std::string>& Out)
+	{
+		Out.clear();
+		TSharedPtr<FJsonObject> Root = ParseObject(Text);
+		const TArray<TSharedPtr<FJsonValue>>* Bones = nullptr;
+		if (!Root.IsValid() || !Root->TryGetArrayField(TEXT("bones"), Bones) || !Bones)
+		{
+			return;
+		}
+		for (const TSharedPtr<FJsonValue>& V : *Bones)
+		{
+			TSharedPtr<FJsonObject> B = V.IsValid() ? V->AsObject() : nullptr;
+			FString Name;
+			if (B.IsValid() && B->TryGetStringField(TEXT("name"), Name))
+			{
+				Out.push_back(ToUtf8(Name));
+			}
+		}
 	}
 
 	void CopyMatrix(const FMatrix& M, double Out[16])
@@ -150,7 +146,7 @@ void UMiyuraRigAsset::PostInitProperties()
 	Super::PostInitProperties();
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad | RF_WasLoaded))
 	{
-		// 新建资产自带一份当前随包版本的默认文本（插件打包时从 rig/presets 复制），资产因此自包含
+		// A new asset carries the shipped schema v2 texts so it is self-contained
 		if (RulesJson.IsEmpty())
 		{
 			LoadPluginDefaultText(TEXT("naming_rules.json"), RulesJson);
@@ -159,31 +155,180 @@ void UMiyuraRigAsset::PostInitProperties()
 		{
 			LoadPluginDefaultText(TEXT("default_presets.json"), PresetsJson);
 		}
-		// 新建（非加载）的资产没有 PostLoad，必须在这里生成首份快照，否则节点拿到空快照而不建会话
-		RefreshSnapshot(true);
+		RefreshExtensionList();
+		// A freshly created asset never gets PostLoad: build the first snapshot here
+		RefreshSnapshot();
 	}
 }
 
 void UMiyuraRigAsset::PostLoad()
 {
 	Super::PostLoad();
-	RefreshSnapshot(true);
+	RefreshExtensionList();
+	// 0.1.1 texts are only reported here; the snapshot build refuses them until the user migrates
+	// TODO: 0.1.1 properties that 0.1.2 removed are skipped by tagged serialization before PostLoad, so they are not mapped
+	// to the declarations (the migration report and the README name them for review); mapping needs a custom Serialize.
+	LegacyStatus = DetectLegacy();
+	if (!LegacyStatus.IsEmpty())
+	{
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: '%s' holds 0.1.1 data (%s); run Migrate Legacy Data"), *GetPathName(), *LegacyStatus);
+	}
+	RefreshSnapshot();
+}
+
+namespace
+{
+	int32 DocSchemaVersion(const FString& Text)
+	{
+		TSharedPtr<FJsonObject> Obj;
+		const TSharedRef<TJsonReader<TCHAR>> R = TJsonReaderFactory<TCHAR>::Create(Text);
+		int32 V = 0;
+		return FJsonSerializer::Deserialize(R, Obj) && Obj.IsValid() && Obj->TryGetNumberField(TEXT("schema_version"), V) ? V : 0;
+	}
+}
+
+FString UMiyuraRigAsset::DetectLegacy() const
+{
+	TArray<FString> Found;
+	if (!RulesJson.IsEmpty() && DocSchemaVersion(RulesJson) == 1)
+	{
+		Found.Add(TEXT("rules"));
+	}
+	if (!PresetsJson.IsEmpty() && DocSchemaVersion(PresetsJson) == 1)
+	{
+		Found.Add(TEXT("presets"));
+	}
+	if (!AssetText.IsEmpty() && MiyuraHost::AssetSchemaVersion(ToUtf8(AssetText)) == 1u)
+	{
+		Found.Add(TEXT("asset"));
+	}
+	return FString::Join(Found, TEXT(", "));
+}
+
+void UMiyuraRigAsset::RefreshExtensionList()
+{
+	TArray<FMiyuraExtensionSetting> Old = Extensions;
+	Extensions.Reset();
+	for (const MiyuraHost::ExtensionDescriptor& D : MiyuraHost::LibraryExtensions())
+	{
+		if (!D.implemented)
+		{
+			continue;
+		}
+		FMiyuraExtensionSetting E;
+		E.Key = FName(UTF8_TO_TCHAR(D.key.c_str()));
+		E.Id = static_cast<int32>(D.id);
+		E.Info = FString::Printf(TEXT("id %u, version %u, rule %u, new projects %s"), D.id, D.version, D.ruleVersion,
+		                         D.defaultMode == MIYURA_RIG_EXT_MODE_ON ? TEXT("on") : TEXT("off"));
+		for (const FMiyuraExtensionSetting& O : Old)
+		{
+			if (O.Key == E.Key)
+			{
+				E.Mode = O.Mode;
+			}
+		}
+		Extensions.Add(E);
+	}
 }
 
 #if WITH_EDITOR
 void UMiyuraRigAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+	RefreshSnapshot();
 	const FName Prop = PropertyChangedEvent.GetPropertyName();
-	const bool bParamOnly = Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, PresetsJson) ||
-		Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, EditPreset) ||
-		Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, ParamOverrides);
-	RefreshSnapshot(!bParamOnly);
-	if (Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, AssetText) || Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, bAllowRestMismatch) ||
-		Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, SourceMesh))
+	if (Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, AssetText) || Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, SourceMesh))
 	{
 		UpdateAssetInfo();
 	}
+	if (Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, AssetText) || Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, RulesJson) ||
+	    Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, PresetsJson))
+	{
+		LegacyStatus = DetectLegacy();
+	}
+}
+
+void UMiyuraRigAsset::MigrateLegacyData()
+{
+	const FString Found = DetectLegacy();
+	if (Found.IsEmpty())
+	{
+		LegacyStatus.Empty();
+		UE_LOG(LogMiyuraAsset, Log, TEXT("Miyura: no 0.1.1 data to migrate"));
+		return;
+	}
+	TArray<FString> Reports;
+	TArray<FString> Failed;
+	auto Doc = [&](FString& Text, FString& Keep, bool bRules) {
+		const MiyuraHost::Migration M = MiyuraHost::MigrateDocument(ToUtf8(Text), bRules);
+		Reports.Add(FromUtf8(M.report));
+		if (!M.failure.Ok())
+		{
+			Failed.Add(FString::Printf(TEXT("%s: %s"), bRules ? TEXT("rules") : TEXT("presets"), UTF8_TO_TCHAR(M.failure.Describe().c_str())));
+			return;
+		}
+		Keep = Text;
+		Text = FromUtf8(M.text);
+	};
+	Modify();
+	if (!RulesJson.IsEmpty() && DocSchemaVersion(RulesJson) == 1)
+	{
+		Doc(RulesJson, LegacyRulesJson, true);
+	}
+	if (!PresetsJson.IsEmpty() && DocSchemaVersion(PresetsJson) == 1)
+	{
+		Doc(PresetsJson, LegacyPresetsJson, false);
+	}
+	if (!AssetText.IsEmpty() && MiyuraHost::AssetSchemaVersion(ToUtf8(AssetText)) == 1u)
+	{
+		USkeletalMesh* Mesh = SourceMesh.LoadSynchronous();
+		if (!Mesh)
+		{
+			Failed.Add(TEXT("asset: SourceMesh is not set (the migration rebuilds the chains on its skeleton)"));
+		}
+		else
+		{
+			MiyuraHost::SkeletonData Sk;
+			MiyuraMakeSkeletonData(Mesh->GetRefSkeleton(), Sk);
+			MiyuraHost::BuildInput In;
+			MiyuraHost::SkinData Skin;
+			std::vector<std::string> SkinBones, Animated;
+			FillBuildInput(In, Skin, SkinBones, Animated);
+			In.skeleton = &Sk;
+			MiyuraHost::RigRuntime Rt;
+			const MiyuraHost::Migration M = Rt.MigrateAsset(In, ToUtf8(AssetText));
+			Reports.Add(FromUtf8(M.report));
+			if (!M.failure.Ok())
+			{
+				Failed.Add(FString::Printf(TEXT("asset: %s"), UTF8_TO_TCHAR(M.failure.Describe().c_str())));
+			}
+			else
+			{
+				LegacyAssetText = AssetText;
+				AssetText = FromUtf8(M.text);
+			}
+		}
+	}
+	// 0.1.1 properties this version removed never reach PostLoad (tagged serialization skips them): name them for review
+	Reports.Add(TEXT("UE: 0.1.1 asset properties removed in 0.1.2 are not migrated; check and set again in Host, Manual, Colliders, ")
+	            TEXT("Session, Extensions, Files: TimePolicy, ReferenceFrameRate, MaxVariableStepRefFrames, bSampleCurvesByArcLength, ")
+	            TEXT("bAutoExcludePreflightOverlaps, HostPreset, EditPreset, ParamOverrides, ChainRuleOverrides, CandidateMode, Colliders, ")
+	            TEXT("MeshFitMarginMm, bMeshFitTapered, bIgnoreMasks, WorldColliders, X4Prims, bSkirtX2, bSkirtG10, bForceSkirtX9, ")
+	            TEXT("bHingeYield, bSegDimless, bDeclareWorldUp, ExtensionToggles, InstanceParams, Debug, bAllowRestMismatch, SkinMeshIds, ")
+	            TEXT("bExportHexF32, bExportNoSources"));
+	MigrationReport = FString::Join(Reports, TEXT("\n"));
+	LegacyStatus = DetectLegacy();
+	if (!Failed.IsEmpty())
+	{
+		LegacyStatus += FString::Printf(TEXT(" (migration failed: %s)"), *FString::Join(Failed, TEXT("; ")));
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: migration of %s: %s"), *Found, *FString::Join(Failed, TEXT("; ")));
+	}
+	else
+	{
+		UE_LOG(LogMiyuraAsset, Log, TEXT("Miyura: migrated %s; originals kept in the Legacy fields"), *Found);
+	}
+	RefreshSnapshot();
+	UpdateAssetInfo();
 }
 
 void UMiyuraRigAsset::ImportPresetsFromFile()
@@ -197,15 +342,16 @@ void UMiyuraRigAsset::ImportPresetsFromFile()
 	Modify();
 	if (LooksLikeMiyuraAsset(ImportFile.FilePath, Text))
 	{
-		AssetText = Text;  // 资产模式：模型来自 .miyura，不进预设
-		RefreshSnapshot(true);
+		AssetText = Text;
+		RefreshSnapshot();
 		UpdateAssetInfo();
 	}
 	else
 	{
 		PresetsJson = Text;
-		RefreshSnapshot(false);
+		RefreshSnapshot();
 	}
+	LegacyStatus = DetectLegacy();
 }
 
 void UMiyuraRigAsset::ExportPresetsToFile()
@@ -216,12 +362,198 @@ void UMiyuraRigAsset::ExportPresetsToFile()
 	}
 }
 
+void UMiyuraRigAsset::ExportMiyuraAsset()
+{
+	MiyuraHost::RigRuntime Rt;
+	MiyuraHost::SkeletonData Sk;
+	MiyuraHost::SkinData Skin;
+	FString Err;
+	if (!BuildEditorRuntime(Rt, Sk, Skin, Err))
+	{
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: export failed, build: %s"), *Err);
+		return;
+	}
+	std::string Text;
+	const uint32 Flags = (bExportFullAsset ? MIYURA_RIG_ASSET_EXPORT_FULL : 0u) | (bExportHexFloats ? MIYURA_RIG_ASSET_EXPORT_HEX_F32 : 0u);
+	const MiyuraHost::Failure F = Rt.ExportAsset(Text, Flags);
+	if (!F.Ok())
+	{
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: export failed: %s"), UTF8_TO_TCHAR(F.Describe().c_str()));
+		return;
+	}
+	TArray<uint8> Bytes;
+	Bytes.Append(reinterpret_cast<const uint8*>(Text.data()), static_cast<int32>(Text.size()));
+	if (!FFileHelper::SaveArrayToFile(Bytes, *ExportFile.FilePath))
+	{
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: failed to write '%s'"), *ExportFile.FilePath);
+		return;
+	}
+	UE_LOG(LogMiyuraAsset, Log, TEXT("Miyura: exported %d bytes to '%s'"), Bytes.Num(), *ExportFile.FilePath);
+}
+
 void UMiyuraRigAsset::ClearAssetText()
 {
 	Modify();
 	AssetText.Empty();
 	AssetInfo.Empty();
-	RefreshSnapshot(true);
+	RefreshSnapshot();
+}
+
+namespace
+{
+	FName NameOf(const MiyuraHost::SkeletonData& Sk, int32 Bone)
+	{
+		return Bone >= 0 && static_cast<size_t>(Bone) < Sk.names.size() ? FName(UTF8_TO_TCHAR(Sk.names[static_cast<size_t>(Bone)].c_str())) : NAME_None;
+	}
+}
+
+void UMiyuraRigAsset::DisableCollidersMatching(int32 ZoneMask)
+{
+	MiyuraHost::RigRuntime Rt;
+	MiyuraHost::SkeletonData Sk;
+	MiyuraHost::SkinData Skin;
+	FString Err;
+	if (!BuildEditorRuntime(Rt, Sk, Skin, Err))
+	{
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: build failed: %s"), *Err);
+		return;
+	}
+	Modify();
+	for (const MiyuraRigDiagCollider& C : Rt.DiagColliders())
+	{
+		if (C.source_kind != MIYURA_RIG_COLLIDER_SOURCE_SKIN_FIT && C.source_kind != MIYURA_RIG_COLLIDER_SOURCE_BONE_FIT)
+		{
+			continue;  // native primitives are removed from Native Colliders instead
+		}
+		if (ZoneMask != 0 && (static_cast<int32>(C.zone_layer_mask) & ZoneMask) == 0)
+		{
+			continue;
+		}
+		const FName A = NameOf(Sk, C.bone_a), B = NameOf(Sk, C.bone_b);
+		FMiyuraColliderOverride* O = ColliderOverrides.FindByPredicate([&](const FMiyuraColliderOverride& X)
+		{
+			return X.BoneA == A && X.BoneB == B && X.Zones == static_cast<int32>(C.zone_layer_mask);
+		});
+		if (!O)
+		{
+			O = &ColliderOverrides.AddDefaulted_GetRef();
+			O->BoneA = A;
+			O->BoneB = B;
+			O->Zones = static_cast<int32>(C.zone_layer_mask);
+		}
+		O->bDisabled = true;
+	}
+	RefreshSnapshot();
+}
+
+void UMiyuraRigAsset::DisableAllColliders()
+{
+	DisableCollidersMatching(0);
+}
+
+void UMiyuraRigAsset::DisableCollidersInZones()
+{
+	if (ZonesToDisable != 0)
+	{
+		DisableCollidersMatching(ZonesToDisable);
+	}
+}
+
+void UMiyuraRigAsset::RestoreAllColliders()
+{
+	Modify();
+	ColliderOverrides.Reset();
+	RefreshSnapshot();
+}
+
+void UMiyuraRigAsset::SuggestReferenceBones()
+{
+	MiyuraHost::RigRuntime Rt;
+	MiyuraHost::SkeletonData Sk;
+	MiyuraHost::SkinData Skin;
+	FString Err;
+	if (!BuildEditorRuntime(Rt, Sk, Skin, Err))
+	{
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: build failed: %s"), *Err);
+		return;
+	}
+	const std::vector<int32_t> Refs = Rt.SuggestedReferenceBones();
+	TArray<FMiyuraReferenceBone> Before = ReferenceBones;
+	Modify();
+	ReferenceBones.Reset();
+	for (size_t c = 0; c < Refs.size(); ++c)
+	{
+		if (Refs[c] >= 0)
+		{
+			FMiyuraReferenceBone& R = ReferenceBones.AddDefaulted_GetRef();
+			R.RootBone = FName(UTF8_TO_TCHAR(Rt.ChainRoot(static_cast<uint32_t>(c)).c_str()));
+			R.ReferenceBone = NameOf(Sk, Refs[c]);
+		}
+	}
+	RefreshSnapshot();
+	// the rig only takes a reference bone on a chain whose preset has x5.blend_weight above 0: keep the old list otherwise
+	MiyuraHost::RigRuntime Check;
+	if (!BuildEditorRuntime(Check, Sk, Skin, Err))
+	{
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: suggested reference bones not taken: %s"), *Err);
+		DiagnosticsText = FString::Printf(TEXT("suggested reference bones not taken: %s"), *Err);
+		ReferenceBones = Before;
+		RefreshSnapshot();
+	}
+}
+
+void UMiyuraRigAsset::SuggestX2Links()
+{
+	MiyuraHost::RigRuntime Rt;
+	MiyuraHost::SkeletonData Sk;
+	MiyuraHost::SkinData Skin;
+	FString Err;
+	if (!BuildEditorRuntime(Rt, Sk, Skin, Err))
+	{
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: build failed: %s"), *Err);
+		return;
+	}
+	Modify();
+	X2Links.Reset();
+	for (const MiyuraRigX2Link& L : Rt.SuggestedX2Links())
+	{
+		FMiyuraX2Link& X = X2Links.AddDefaulted_GetRef();
+		X.RootA = FName(UTF8_TO_TCHAR(Rt.ChainRoot(L.chain_a).c_str()));
+		X.RootB = FName(UTF8_TO_TCHAR(Rt.ChainRoot(L.chain_b).c_str()));
+		X.FirstDepth = static_cast<int32>(L.first_depth);
+		X.PairCount = static_cast<int32>(L.pair_count);
+		X.Stiffness = L.stiffness;
+		X.MaxStretchRatio = L.max_stretch_ratio;
+	}
+	RefreshSnapshot();
+}
+
+void UMiyuraRigAsset::ResetExtensionsToAutomatic()
+{
+	Modify();
+	for (FMiyuraExtensionSetting& E : Extensions)
+	{
+		E.Mode = EMiyuraExtensionMode::Inherit;
+	}
+	ExtensionFields.Reset();
+	ReferenceBones.Reset();
+	X2Links.Reset();
+	NominalFrameDt = 0.0f;
+	RefreshSnapshot();
+}
+
+void UMiyuraRigAsset::ResetSessionToLibraryDefaults()
+{
+	MiyuraRigSessionConfig C;
+	miyura_rig_session_config_default(&C);
+	Modify();
+	Session.Policy = static_cast<EMiyuraTimePolicy>(FMath::Clamp(static_cast<int32>(C.time_policy), 0, 2));
+	Session.MaxSubsteps = static_cast<int32>(C.max_substeps);
+	Session.MaxDtClamp = C.max_dt_clamp;
+	Session.RootLinearInertiaScale = C.root_linear_inertia_scale;
+	Session.RootAngularInertiaScale = C.root_angular_inertia_scale;
+	Session.WarmupSteps = static_cast<int32>(C.initial_warmup_steps);
+	RefreshSnapshot();
 }
 
 void UMiyuraRigAsset::RestoreDefaults()
@@ -229,8 +561,7 @@ void UMiyuraRigAsset::RestoreDefaults()
 	Modify();
 	LoadPluginDefaultText(TEXT("naming_rules.json"), RulesJson);
 	LoadPluginDefaultText(TEXT("default_presets.json"), PresetsJson);
-	ParamOverrides.Empty();
-	RefreshSnapshot(true);
+	RefreshSnapshot();
 }
 
 void UMiyuraRigAsset::RefreshSourceCaches()
@@ -241,7 +572,6 @@ void UMiyuraRigAsset::RefreshSourceCaches()
 	SkinWeightOffsets.Reset();
 	SkinWeightBones.Reset();
 	SkinWeights.Reset();
-	SkinMeshIds.Reset();
 	AnimatedBones.Reset();
 	if (USkeletalMesh* Mesh = SourceMesh.LoadSynchronous())
 	{
@@ -255,7 +585,6 @@ void UMiyuraRigAsset::RefreshSourceCaches()
 		if (Model && Model->LODModels.Num() > 0)
 		{
 			const FSkeletalMeshLODModel& Lod = Model->LODModels[0];
-			// 网格号 = 渲染分段号
 			SkinWeightOffsets.Add(0);
 			for (int32 SecIdx = 0; SecIdx < Lod.Sections.Num(); ++SecIdx)
 			{
@@ -274,7 +603,6 @@ void UMiyuraRigAsset::RefreshSourceCaches()
 						SkinWeights.Add(W);
 					}
 					SkinWeightOffsets.Add(SkinWeights.Num());
-					SkinMeshIds.Add(SecIdx);
 				}
 			}
 		}
@@ -322,7 +650,7 @@ void UMiyuraRigAsset::RefreshSourceCaches()
 	}
 	UE_LOG(LogMiyuraAsset, Log, TEXT("Miyura: source caches: %d bones, %d skinned vertices, %d animated bones"), SkinBoneNames.Num(),
 	       SkinPositions.Num(), AnimatedBones.Num());
-	RefreshSnapshot(true);
+	RefreshSnapshot();
 }
 
 bool UMiyuraRigAsset::BuildEditorRuntime(MiyuraHost::RigRuntime& Rt, MiyuraHost::SkeletonData& Sk, MiyuraHost::SkinData& Skin,
@@ -340,8 +668,8 @@ bool UMiyuraRigAsset::BuildEditorRuntime(MiyuraHost::RigRuntime& Rt, MiyuraHost:
 	FillBuildInput(In, Skin, SkinBones, Animated);
 	const bool bSkin = ApplySourceFlags(Sk, SkinBones, Skin, Animated);
 	In.skeleton = &Sk;
-	In.skin = bSkin ? &Skin : nullptr;
-	const MiyuraHost::RigFailure F = Rt.Build(In, Report);
+	In.skin = (bSkin && bMeshFit) ? &Skin : nullptr;
+	const MiyuraHost::Failure F = Rt.Build(In, Report);
 	if (!F.Ok())
 	{
 		OutError = UTF8_TO_TCHAR(F.Describe().c_str());
@@ -360,46 +688,33 @@ void UMiyuraRigAsset::UpdateAssetInfo()
 	MiyuraHost::RigRuntime Rt;
 	MiyuraHost::SkeletonData Sk;
 	MiyuraHost::SkinData Skin;
+	MiyuraHost::BuildReport Rep;
 	FString Err;
-	if (!BuildEditorRuntime(Rt, Sk, Skin, Err))
+	if (MiyuraHost::AssetSchemaVersion(ToUtf8(AssetText)) == 1u)
+	{
+		AssetInfo = TEXT("0.1.1 document (miyura.asset/1): run Migrate Legacy Data, or use the archived 0.1.1 plugin to reproduce it");
+		return;
+	}
+	if (!BuildEditorRuntime(Rt, Sk, Skin, Err, &Rep))
 	{
 		AssetInfo = FString::Printf(TEXT("load failed: %s"), *Err);
 		return;
 	}
-	const MiyuraRigAssetInfo I = Rt.AssetInfo();
-	AssetInfo = FString::Printf(TEXT("mode=%u profile=%u abi=%u.%u chains=%u collision_bones=%u output_bones=%u extensions=%u rest_warn=%u max_dev=%.3f mm flags=0x%x"),
-	                            I.mode, I.profile_version, I.created_abi_major, I.created_abi_minor, I.chain_count, I.collision_bone_count,
-	                            I.output_bone_count, I.extension_count, I.rest_warn_count, I.rest_max_dev_m * 1000.0f, I.flags);
+	AssetInfo = FString::Printf(TEXT("schema=%u form=%s rest_warn=%u rest_max_dev_m=%.3g library_changed=%d chains=%u sheets=%u output_bones=%u colliders=%u"),
+		Rep.assetSchema, Rep.assetSchema == 3u ? (Rep.assetForm ? TEXT("full") : TEXT("compact")) : TEXT("v2"), Rep.restWarnCount,
+		static_cast<double>(Rep.restMaxDevM), (Rep.assetFlags & MIYURA_RIG_ASSET_INFO_LIBRARY_CHANGED) ? 1 : 0, Rep.chains, Rep.sheets,
+		Rep.outputBones, Rep.colliders);
 }
 
-void UMiyuraRigAsset::ExportMiyuraAsset()
+namespace
 {
-	MiyuraHost::RigRuntime Rt;
-	MiyuraHost::SkeletonData Sk;
-	MiyuraHost::SkinData Skin;
-	FString Err;
-	if (!BuildEditorRuntime(Rt, Sk, Skin, Err))
+	FString Condensed(const TSharedPtr<FJsonValue>& V)
 	{
-		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: export failed: %s"), *Err);
-		return;
+		FString Out;
+		TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> W = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
+		FJsonSerializer::Serialize(V, FString(), W);
+		return Out;
 	}
-	std::string Out;
-	const uint32 Flags = (bExportHexF32 ? MIYURA_RIG_ASSET_EXPORT_HEX_F32 : 0u) | (bExportNoSources ? MIYURA_RIG_ASSET_EXPORT_NO_SOURCES : 0u);
-	const MiyuraHost::RigFailure F = Rt.ExportAsset(Out, Flags);
-	if (!F.Ok())
-	{
-		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: export failed: %s"), UTF8_TO_TCHAR(F.Describe().c_str()));
-		return;
-	}
-	// 原样写字节（rig 输出即 UTF-8）
-	TArray<uint8> Bytes;
-	Bytes.Append(reinterpret_cast<const uint8*>(Out.data()), static_cast<int32>(Out.size()));
-	if (!FFileHelper::SaveArrayToFile(Bytes, *ExportFile.FilePath))
-	{
-		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: failed to write '%s'"), *ExportFile.FilePath);
-		return;
-	}
-	UE_LOG(LogMiyuraAsset, Log, TEXT("Miyura: exported %d bytes to '%s'"), Bytes.Num(), *ExportFile.FilePath);
 }
 
 void UMiyuraRigAsset::Analyze()
@@ -412,207 +727,264 @@ void UMiyuraRigAsset::Analyze()
 	if (!BuildEditorRuntime(Rt, Sk, Skin, Err, &Rep))
 	{
 		DiagnosticsText = FString::Printf(TEXT("build failed: %s"), *Err);
+		LastReportJson.Empty();
 		return;
 	}
 	TArray<FString> Lines;
-	Lines.Add(FString::Printf(TEXT("mode=%s discovered=%u built=%u skipped=%u nodes=%u output_bones=%u colliders=%u preflight=%u hinge=%u"),
-	                          AssetText.IsEmpty() ? TEXT("analysis") : TEXT("asset"), Rep.discoveredChains, Rep.builtChains, Rep.skippedChains,
-	                          Rep.totalNodes, Rep.outputBones, Rep.colliders, Rep.preflightOverlaps, Rep.hingeViolations));
-	for (const std::string& L : Rt.Diagnostics())
+	// summary, session identity, chains, declarations whose names were not found (A1)
+	for (const std::string& L : MiyuraHost::ReportLines(Rep))
 	{
 		Lines.Add(FromUtf8(L));
+	}
+	// per-chain build status (A3) and the collider overrides as the rig holds them (A10)
+	for (const std::string& L : Rt.ChainStatusLines())
+	{
+		Lines.Add(FromUtf8(L));
+	}
+	for (const MiyuraRigColliderOverride& O : Rt.ColliderOverrides())
+	{
+		Lines.Add(FString::Printf(TEXT("override bone_a=%s bone_b=%s zones=0x%x%s%s%s radius=%g margin=%g"), *NameOf(Sk, O.bone_a).ToString(),
+			O.bone_b >= 0 ? *NameOf(Sk, O.bone_b).ToString() : TEXT("-"), O.zone_layer_mask,
+			(O.flags & MIYURA_RIG_COLLIDER_OVERRIDE_DISABLE) ? TEXT(" disabled") : TEXT(""),
+			(O.flags & MIYURA_RIG_COLLIDER_OVERRIDE_RADIUS) ? TEXT(" radius") : TEXT(""),
+			(O.flags & MIYURA_RIG_COLLIDER_OVERRIDE_MARGIN) ? TEXT(" margin") : TEXT(""), O.radius, O.margin));
+	}
+	// sources (A11), warnings (A4) and the automatic configuration of the extensions, from the build report
+	LastReportJson = FromUtf8(Rt.BuildReportJson());
+	if (TSharedPtr<FJsonObject> R = ParseObject(LastReportJson))
+	{
+		const TSharedPtr<FJsonObject>* Src = nullptr;
+		if (R->TryGetObjectField(TEXT("sources"), Src) && Src)
+		{
+			const TSharedPtr<FJsonObject>* Counts = nullptr;
+			if ((*Src)->TryGetObjectField(TEXT("counts"), Counts) && Counts)
+			{
+				FString C;
+				for (const auto& KV : (*Counts)->Values)
+				{
+					C += FString::Printf(TEXT(" %s=%s"), *KV.Key, *Condensed(KV.Value));
+				}
+				Lines.Add(TEXT("sources") + C);
+			}
+			const TArray<TSharedPtr<FJsonValue>>* Skipped = nullptr;
+			if ((*Src)->TryGetArrayField(TEXT("fit_skipped_bones"), Skipped) && Skipped)
+			{
+				for (const TSharedPtr<FJsonValue>& V : *Skipped)
+				{
+					Lines.Add(TEXT("fit skipped ") + Condensed(V));
+				}
+			}
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Warnings = nullptr;
+		if (R->TryGetArrayField(TEXT("warnings"), Warnings) && Warnings)
+		{
+			for (const TSharedPtr<FJsonValue>& V : *Warnings)
+			{
+				Lines.Add(TEXT("warning ") + Condensed(V));
+			}
+		}
+		const TSharedPtr<FJsonObject>* Ext = nullptr;
+		if (R->TryGetObjectField(TEXT("extensions"), Ext) && Ext)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* X2 = nullptr;
+			if ((*Ext)->TryGetArrayField(TEXT("x2_links"), X2) && X2)
+			{
+				for (const TSharedPtr<FJsonValue>& V : *X2)
+				{
+					const TSharedPtr<FJsonObject> O = V->AsObject();
+					if (!O.IsValid())
+					{
+						continue;
+					}
+					const uint32 A = static_cast<uint32>(O->GetNumberField(TEXT("chain_a"))), B = static_cast<uint32>(O->GetNumberField(TEXT("chain_b")));
+					FString Source;
+					O->TryGetStringField(TEXT("source"), Source);
+					Lines.Add(FString::Printf(TEXT("x2 link %s <-> %s depth=%d pairs=%d source=%s"), *FromUtf8(Rt.ChainRoot(A)), *FromUtf8(Rt.ChainRoot(B)),
+						static_cast<int32>(O->GetNumberField(TEXT("first_depth"))), static_cast<int32>(O->GetNumberField(TEXT("pair_count"))), *Source));
+				}
+			}
+			for (const TCHAR* Key : {TEXT("x5_chains"), TEXT("x9_chains"), TEXT("x12_proxies"), TEXT("x9_degraded")})
+			{
+				const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+				if ((*Ext)->TryGetArrayField(Key, Items) && Items)
+				{
+					for (const TSharedPtr<FJsonValue>& V : *Items)
+					{
+						const TSharedPtr<FJsonObject> O = V->AsObject();
+						double Chain = -1.0;
+						const FString Root = O.IsValid() && O->TryGetNumberField(TEXT("chain"), Chain) ? FromUtf8(Rt.ChainRoot(static_cast<uint32>(Chain))) : FString();
+						Lines.Add(FString::Printf(TEXT("%s %s %s"), Key, *Root, *Condensed(V)));
+					}
+				}
+			}
+		}
+	}
+	// Cloth bone mapping: which skeleton bone sits at which node of which sheet
+	for (const MiyuraHost::ClothBone& C : Rt.ClothBones())
+	{
+		Lines.Add(FString::Printf(TEXT("cloth bone=%s sheet=%u node=%u"), *FromUtf8(Sk.names[static_cast<size_t>(C.hostBone)]), C.sheetIndex, C.nodeIndex));
 	}
 	DiagnosticsText = FString::Join(Lines, TEXT("\n"));
 	UE_LOG(LogMiyuraAsset, Log, TEXT("Miyura diagnostics\n%s"), *DiagnosticsText);
 }
 
-void UMiyuraRigAsset::FillX2Suggestions()
+void UMiyuraRigAsset::ExportDiagnostics()
 {
-	MiyuraHost::RigRuntime Rt;
-	MiyuraHost::SkeletonData Sk;
-	MiyuraHost::SkinData Skin;
-	FString Err;
-	if (!BuildEditorRuntime(Rt, Sk, Skin, Err))
+	Analyze();
+	const FString Path = DiagnosticsFile.FilePath;
+	if (Path.IsEmpty())
 	{
-		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: X2 suggestion failed: %s"), *Err);
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: set Diagnostics File first"));
 		return;
 	}
-	Modify();
-	X2Links.Reset();
-	for (const MiyuraHost::X2LinkDef& L : Rt.SuggestX2Links())
+	const FString Json = FPaths::ChangeExtension(Path, TEXT("report.json"));
+	const bool bText = FFileHelper::SaveStringToFile(DiagnosticsText, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	const bool bJson = FFileHelper::SaveStringToFile(LastReportJson, *Json, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	if (!bText || !bJson)
 	{
-		FMiyuraX2Link X;
-		X.RootA = FName(FromUtf8(L.rootA));
-		X.RootB = FName(FromUtf8(L.rootB));
-		X.FirstDepth = static_cast<int32>(L.firstDepth);
-		X.PairCount = static_cast<int32>(L.pairCount);
-		X.Stiffness = L.stiffness;
-		X.MaxStretchRatio = L.maxStretchRatio;
-		X2Links.Add(X);
+		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: failed to write '%s' / '%s'"), *Path, *Json);
 	}
-	RefreshSnapshot(true);
-}
-
-void UMiyuraRigAsset::FillReferenceBoneSuggestions()
-{
-	MiyuraHost::RigRuntime Rt;
-	MiyuraHost::SkeletonData Sk;
-	MiyuraHost::SkinData Skin;
-	FString Err;
-	if (!BuildEditorRuntime(Rt, Sk, Skin, Err))
-	{
-		UE_LOG(LogMiyuraAsset, Warning, TEXT("Miyura: reference bone suggestion failed: %s"), *Err);
-		return;
-	}
-	Modify();
-	for (const auto& P : Rt.SuggestReferenceBoneNames())
-	{
-		const FName Root(FromUtf8(P.first));
-		FMiyuraChainOverride* O = ChainOverrides.FindByPredicate([&](const FMiyuraChainOverride& X) { return X.RootBone == Root; });
-		if (!O)
-		{
-			O = &ChainOverrides.AddDefaulted_GetRef();
-			O->RootBone = Root;
-		}
-		O->ReferenceBone = FName(FromUtf8(P.second));
-	}
-	RefreshSnapshot(true);
 }
 #endif
 
-void UMiyuraRigAsset::SetParamOverride(const FString& Name, double Value)
-{
-	Modify();
-	ParamOverrides.Add(Name, Value);
-	RefreshSnapshot(false);
-}
-
-void UMiyuraRigAsset::ClearParamOverride(const FString& Name)
-{
-	Modify();
-	ParamOverrides.Remove(Name);
-	RefreshSnapshot(false);
-}
-
-void UMiyuraRigAsset::SetInstanceParam(const FString& Name, double Value)
-{
-	Modify();
-	InstanceParams.Add(Name, Value);
-	RefreshSnapshot(true);
-}
-
-void UMiyuraRigAsset::ClearInstanceParam(const FString& Name)
-{
-	Modify();
-	InstanceParams.Remove(Name);
-	RefreshSnapshot(true);
-}
-
-double UMiyuraRigAsset::GetInstanceParam(const FString& Name, double Fallback) const
-{
-	if (const double* V = InstanceParams.Find(Name))
-	{
-		return *V;
-	}
-	if (const double* V = ParamOverrides.Find(Name))  // 旧资产曾把实例级字段存进参数覆盖
-	{
-		return *V;
-	}
-	return Fallback;
-}
-
-double UMiyuraRigAsset::GetEffectiveParam(const FString& Name, double Fallback) const
-{
-	if (const double* V = ParamOverrides.Find(Name))
-	{
-		return *V;
-	}
-	const MiyuraHost::ParamMeta* M = FindMeta(Name);
-	if (!M)
-	{
-		return Fallback;
-	}
-	const MiyuraHost::JsonTarget T = MiyuraHost::ResolveJsonTarget(*M);
-	if (!T.valid)
-	{
-		return Fallback;
-	}
-	TSharedPtr<FJsonObject> Root = ParseObject(PresetsJson);
-	const TArray<TSharedPtr<FJsonValue>>* Presets = nullptr;
-	if (!Root.IsValid() || !Root->TryGetArrayField(TEXT("presets"), Presets) || !Presets)
-	{
-		return Fallback;
-	}
-	for (const TSharedPtr<FJsonValue>& PV : *Presets)
-	{
-		TSharedPtr<FJsonObject> P = PV.IsValid() ? PV->AsObject() : nullptr;
-		if (!P.IsValid())
-		{
-			continue;
-		}
-		if (!EditPreset.IsNone() && P->GetStringField(TEXT("name")) != EditPreset.ToString())
-		{
-			continue;
-		}
-		const TSharedPtr<FJsonObject>* Sec = nullptr;
-		if (!P->TryGetObjectField(FromUtf8(T.section), Sec) || !Sec)
-		{
-			return Fallback;
-		}
-		double Out = Fallback;
-		TSharedPtr<FJsonObject> Leaf = *Sec;
-		if (!T.sub.empty())
-		{
-			const TSharedPtr<FJsonObject>* SubObj = nullptr;
-			if (!Leaf->TryGetObjectField(FromUtf8(T.sub), SubObj) || !SubObj)
-			{
-				return Fallback;
-			}
-			Leaf = *SubObj;
-		}
-		if (T.arrayIndex >= 0)
-		{
-			const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
-			if (Leaf->TryGetArrayField(FromUtf8(T.key), Arr) && Arr && Arr->IsValidIndex(T.arrayIndex) &&
-				(*Arr)[T.arrayIndex]->TryGetNumber(Out))
-			{
-				return Out;
-			}
-		}
-		else if (Leaf->TryGetNumberField(FromUtf8(T.key), Out))
-		{
-			return Out;
-		}
-		return Fallback;  // 缺省或为曲线对象：显示元数据中性默认值
-	}
-	return Fallback;
-}
-
 FString UMiyuraRigAsset::BuildEffectivePresetsJson(FString* OutError) const
 {
-	// [宿主对齐] 与 Blender「应用修改」同一条路：rig 的 set_preset_param 逐项写入（非法值当场拦下），再 export_presets。
-	// 实例级扩展字段不进预设（走 InstanceParams -> extParams）。没有覆盖时也经 rig 校验一次，结果写进 PresetsStatus。
-	std::vector<MiyuraHost::PresetParamEdit> Edits;
-	const std::string Preset = EditPreset.IsNone() ? std::string() : ToUtf8(EditPreset);
-	for (const TPair<FString, double>& O : ParamOverrides)
-	{
-		if (IsInstanceParam(O.Key))
-		{
-			continue;
-		}
-		Edits.push_back(MiyuraHost::PresetParamEdit{Preset, ToUtf8(O.Key), {static_cast<float>(O.Value)}});
-	}
-	std::string Out;
-	const MiyuraHost::RigFailure F = MiyuraHost::ApplyPresetParams(ToUtf8(PresetsJson), Edits, Out);
-	if (!F.Ok())
+	TSharedPtr<FJsonObject> Root = ParseObject(PresetsJson);
+	if (!Root.IsValid())
 	{
 		if (OutError)
 		{
-			*OutError = UTF8_TO_TCHAR(F.Describe().c_str());
+			*OutError = TEXT("the presets text is not a valid JSON document");
 		}
-		return PresetsJson;  // 原样交给 rig，由它在建模时报告定位明确的错误
+		return PresetsJson;
 	}
-	return Edits.empty() ? PresetsJson : FromUtf8(Out);
+	double Schema = 0.0;
+	if (!Root->TryGetNumberField(TEXT("schema_version"), Schema) || Schema != 2.0)
+	{
+		if (OutError)
+		{
+			*OutError = TEXT("the presets are not schema_version 2 (v1 documents are rejected); use Reset to plugin defaults");
+		}
+		return PresetsJson;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Presets = nullptr;
+	if (Root->TryGetArrayField(TEXT("presets"), Presets) && Presets)
+	{
+		for (const TSharedPtr<FJsonValue>& PV : *Presets)
+		{
+			TSharedPtr<FJsonObject> P = PV.IsValid() ? PV->AsObject() : nullptr;
+			FString Kind;
+			if (P.IsValid() && P->TryGetStringField(TEXT("solver_kind"), Kind) && Kind.StartsWith(TEXT("cloth_sheet.")))
+			{
+				P->SetStringField(TEXT("fabric_tier"), FabricName(FabricTier));
+			}
+		}
+	}
+	FString Out;
+	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
+	if (!FJsonSerializer::Serialize(Root.ToSharedRef(), Writer))
+	{
+		if (OutError)
+		{
+			*OutError = TEXT("the presets could not be rewritten");
+		}
+		return PresetsJson;
+	}
+	return Out;
+}
+
+void UMiyuraRigAsset::FillDeclarations(MiyuraHost::BuildInput& In) const
+{
+	// frame interval: the asset's own, else the project's fixed frame rate, else the rig default
+	if (NominalFrameDt > 0.0f)
+	{
+		In.nominalFrameDt = NominalFrameDt;
+	}
+	else if (GEngine && GEngine->bUseFixedFrameRate && GEngine->FixedFrameRate > 0.0f)
+	{
+		In.nominalFrameDt = FMath::Min(1.0f, 1.0f / GEngine->FixedFrameRate);
+	}
+	for (const FMiyuraExtensionSetting& E : Extensions)
+	{
+		if (E.Mode != EMiyuraExtensionMode::Inherit && E.Id > 0)
+		{
+			In.extensionModes.push_back({static_cast<uint32_t>(E.Id), static_cast<uint32_t>(E.Mode)});
+		}
+	}
+	for (const FMiyuraExtensionField& F : ExtensionFields)
+	{
+		for (const FMiyuraExtensionSetting& E : Extensions)
+		{
+			if (E.Key == F.Extension && !F.Field.IsNone())
+			{
+				In.extensionParams.push_back({static_cast<uint32_t>(E.Id), ToUtf8(F.Field), {F.Value}});
+			}
+		}
+	}
+	for (const FMiyuraColliderOverride& O : ColliderOverrides)
+	{
+		MiyuraHost::ColliderOverrideSpec D;
+		D.boneA = ToUtf8(O.BoneA);
+		D.boneB = ToUtf8(O.BoneB);
+		D.zoneMask = static_cast<uint32_t>(O.Zones);
+		D.flags = (O.bDisabled ? MIYURA_RIG_COLLIDER_OVERRIDE_DISABLE : 0u) | (O.bOverrideRadius ? MIYURA_RIG_COLLIDER_OVERRIDE_RADIUS : 0u) |
+		          (O.bOverrideMargin ? MIYURA_RIG_COLLIDER_OVERRIDE_MARGIN : 0u);
+		D.radius = O.Radius;
+		D.margin = O.Margin;
+		In.colliderOverrides.push_back(D);
+	}
+	static const uint32_t Kinds[] = {MiyuraHost::kColliderSphere, MiyuraHost::kColliderCapsule, MiyuraHost::kColliderTaperedCapsule,
+	                                 MiyuraHost::kColliderBox, MiyuraHost::kColliderPlane};
+	for (const FMiyuraColliderPrimitive& C : NativeColliders)
+	{
+		MiyuraHost::ColliderSpec D;
+		D.bone = ToUtf8(C.Bone);
+		D.kind = Kinds[FMath::Clamp(static_cast<int32>(C.Shape), 0, 4)];
+		D.layerMask = static_cast<uint32_t>(C.Zones);
+		const FMatrix M = C.Local.ToMatrixNoScale();
+		FMemory::Memcpy(D.local, &M.M[0][0], sizeof(double) * 16);
+		for (int k = 0; k < 3; ++k)
+		{
+			D.p0[k] = C.P0[k];
+			D.p1[k] = C.P1[k];
+			D.radii[k] = C.Radii[k];
+		}
+		In.colliders.push_back(D);
+	}
+	for (const FMiyuraChainFilter& F : ChainFilters)
+	{
+		MiyuraHost::ChainFilterSpec D;
+		D.root = ToUtf8(F.RootBone);
+		if (F.bOverrideZones)
+		{
+			D.flags |= MIYURA_RIG_CHAIN_FILTER_LAYER_MASK;
+			D.layerMask = static_cast<uint32_t>(F.Zones);
+		}
+		for (int32 Node : F.ExcludedNodes)
+		{
+			if (Node >= 0 && Node < 64)
+			{
+				D.flags |= MIYURA_RIG_CHAIN_FILTER_NODE_EXCLUDE;
+				D.nodeExcludeMask |= uint64_t(1) << Node;
+			}
+		}
+		In.chainFilters.push_back(D);
+	}
+	for (const FMiyuraReferenceBone& R : ReferenceBones)
+	{
+		In.referenceBones.push_back({ToUtf8(R.RootBone), ToUtf8(R.ReferenceBone)});
+	}
+	for (const FMiyuraX2Link& L : X2Links)
+	{
+		MiyuraHost::X2LinkSpec D;
+		D.rootA = ToUtf8(L.RootA);
+		D.rootB = ToUtf8(L.RootB);
+		D.firstDepth = static_cast<uint32_t>(FMath::Max(1, L.FirstDepth));
+		D.pairCount = static_cast<uint32_t>(FMath::Max(1, L.PairCount));
+		D.stiffness = L.Stiffness;
+		D.maxStretchRatio = L.MaxStretchRatio;
+		In.x2Links.push_back(D);
+	}
 }
 
 void UMiyuraRigAsset::FillBuildInput(MiyuraHost::BuildInput& In, MiyuraHost::SkinData& OutSkin, std::vector<std::string>& OutSkinBones,
@@ -621,10 +993,13 @@ void UMiyuraRigAsset::FillBuildInput(MiyuraHost::BuildInput& In, MiyuraHost::Ski
 	In = MiyuraHost::BuildInput();
 	In.rulesJson = ToUtf8(RulesJson);
 	In.presetsJson = ToUtf8(BuildEffectivePresetsJson());
-	In.hostPreset = MIYURA_RIG_HOST_PRESET_UE5;
-	In.referenceOrigin[0] = ReferenceOrigin.X;
-	In.referenceOrigin[1] = ReferenceOrigin.Y;
-	In.referenceOrigin[2] = ReferenceOrigin.Z;
+	In.boneAxis = static_cast<uint32>(BoneAxis);
+	for (int k = 0; k < 3; ++k)
+	{
+		In.referenceOrigin[k] = ReferenceOrigin[k];
+		In.worldUp[k] = WorldUp[k];
+	}
+	In.stripNames = bStripNames;
 	for (const FName& N : ManualChainRoots)
 	{
 		In.manualAddRoots.push_back(ToUtf8(N));
@@ -633,187 +1008,35 @@ void UMiyuraRigAsset::FillBuildInput(MiyuraHost::BuildInput& In, MiyuraHost::Ski
 	{
 		In.manualRemoveRoots.push_back(ToUtf8(N));
 	}
-	for (const FMiyuraChainRuleOverride& O : ChainRuleOverrides)
-	{
-		In.ruleOverrides.push_back(MiyuraHost::ChainRuleOverride{ToUtf8(O.RootBone), ToUtf8(O.RuleName)});
-	}
-	for (const FMiyuraColliderDef& C : Colliders)
-	{
-		MiyuraHost::ColliderDef D;
-		D.shape = C.Shape == EMiyuraColliderShape::Capsule ? MIYURA_RIG_SHAPE_CAPSULE : MIYURA_RIG_SHAPE_SPHERE;
-		D.boneA = ToUtf8(C.BoneA);
-		D.boneB = ToUtf8(C.BoneB);
-		D.radius = C.Radius;
-		for (int k = 0; k < 3; ++k)
-		{
-			D.pointA[k] = C.PointA[k];
-			D.pointB[k] = C.PointB[k];
-		}
-		In.colliders.push_back(D);
-	}
-	MiyuraRigSessionConfig& Cfg = In.session;
-	const EMiyuraTimePolicy Policy = Session.TimePolicy == EMiyuraTimePolicy::Default ? EMiyuraTimePolicy::FixedSubstepInterp : Session.TimePolicy;
-	Cfg.time_policy = static_cast<uint32>(Policy);
-	Cfg.ref_frame_rate_hz = Session.ReferenceFrameRate;
-	if (Policy == EMiyuraTimePolicy::FixedSubstepInterp || Policy == EMiyuraTimePolicy::FixedSubstepInterpConstDelay)
-	{
-		Cfg.max_substeps = static_cast<uint32>(FMath::Clamp(Session.MaxSubsteps, 1, 64));
-		Cfg.fixed_step_ref_frames = 1.0f;
-		Cfg.max_variable_step_ref_frames = 0.0f;
-	}
-	else if (Policy == EMiyuraTimePolicy::VariableDirect)
-	{
-		Cfg.max_substeps = 1u;
-		Cfg.fixed_step_ref_frames = 0.0f;
-		Cfg.max_variable_step_ref_frames = Session.MaxVariableStepRefFrames;
-	}
-	if (Debug.bDiagResiduals)
-	{
-		Cfg.flags |= MIYURA_RIG_SESSION_FLAG_DIAG_RESIDUALS;
-	}
-	In.arcLengthSampling = Session.bSampleCurvesByArcLength;
-	In.autoExcludePreflight = Session.bAutoExcludePreflightOverlaps;
-
-	// ---- 宿主对齐：与 Blender 宿主同口径的建模选项
-	In.meshFit.enabled = bMeshFit;
-	In.meshFit.taperedLimbs = bMeshFitTapered;
-	In.meshFit.radiusMargin = FMath::Clamp(MeshFitMarginMm, 0.0f, 30.0f) * 1.0e-3f;  // 面板毫米 -> rig 权威米（同 Blender）
-	for (const FMiyuraWorldColliderDef& W : WorldColliders)
-	{
-		MiyuraHost::WorldColliderDef D;
-		D.bone = ToUtf8(W.Bone);
-		switch (W.Shape)
-		{
-			case EMiyuraWorldColliderShape::Sphere: D.shapeHint = MIYURA_RIG_WORLD_COLLIDER_SPHERE; break;
-			case EMiyuraWorldColliderShape::Capsule: D.shapeHint = MIYURA_RIG_WORLD_COLLIDER_CAPSULE; break;
-			case EMiyuraWorldColliderShape::Box: D.shapeHint = MIYURA_RIG_WORLD_COLLIDER_BOX; break;
-			default: D.shapeHint = MIYURA_RIG_WORLD_COLLIDER_AUTO; break;
-		}
-		D.layerFlags = W.bSecondaryLayer ? MIYURA_RIG_COLLIDER_LAYER_SECONDARY : 0u;
-		D.fallbackRadius = W.FallbackRadius;
-		for (int k = 0; k < 3; ++k)
-		{
-			D.dimensions[k] = W.Dimensions[k];
-		}
-		CopyMatrix(W.Transform.ToMatrixWithScale(), D.worldMatrix);
-		In.worldColliders.push_back(D);
-	}
-	for (const FMiyuraX4Def& X : X4Prims)
-	{
-		MiyuraHost::X4PrimDef D;
-		D.kind = static_cast<uint32_t>(FMath::Clamp(X.Kind, 1, 4));
-		D.boneA = ToUtf8(X.BoneA);
-		D.boneB = ToUtf8(X.BoneB);
-		D.flags = static_cast<uint32_t>(X.Flags);
-		D.radiusA = X.RadiusA;
-		D.radiusB = X.RadiusB;
-		for (int k = 0; k < 3; ++k)
-		{
-			D.pointA[k] = X.PointA[k];
-			D.pointB[k] = X.PointB[k];
-		}
-		In.x4Prims.push_back(D);
-	}
-	// 实例级扩展参数：InstanceParams，加上旧资产误存在 ParamOverrides 里的实例字段（迁移，不进预设 JSON）
-	TMap<FString, double> Inst = InstanceParams;
-	for (const TPair<FString, double>& O : ParamOverrides)
-	{
-		if (IsInstanceParam(O.Key) && !Inst.Contains(O.Key))
-		{
-			Inst.Add(O.Key, O.Value);
-		}
-	}
-	for (const TPair<FString, double>& O : Inst)
-	{
-		MiyuraHost::ExtParamDef D;
-		if (SplitExtName(O.Key, D.extensionId, D.name))
-		{
-			D.values.push_back(static_cast<float>(O.Value));
-			In.extParams.push_back(D);
-		}
-	}
-	for (const FMiyuraExtToggle& T : ExtensionToggles)
-	{
-		In.extEnabled.push_back({static_cast<uint32_t>(T.ExtensionId), T.bEnabled});
-	}
-	if (bSkirtX2)
-	{
-		In.autoX2.push_back(MiyuraHost::AutoX2Def{"skirt"});
-	}
-	if (bSkirtG10)
-	{
-		In.autoTargetPresets.push_back("skirt");
-	}
-	// 构建位与 Blender _fin 同式：固定 HINGE_RELATIVE_TO_REST，其余按开关；地面开启时胶水再叠加 HINGE_YIELD | GROUND_FINAL_CLAMP
-	In.buildFlags = MIYURA_RIG_BUILD_HINGE_RELATIVE_TO_REST | (bForceSkirtX9 ? 0u : MIYURA_RIG_BUILD_DISABLE_AUTO_X9) |
-		(bHingeYield ? MIYURA_RIG_BUILD_HINGE_YIELD : 0u) | (bSegDimless ? MIYURA_RIG_BUILD_SEG_CAPSULE_DIMLESS : 0u) |
-		static_cast<uint32_t>(Debug.ExtraBuildFlags);
-	In.selectFlags = (bIgnoreMasks ? MIYURA_RIG_SELECT_IGNORE_MASKS : 0u) | static_cast<uint32_t>(Debug.ExtraSelectFlags);
-	In.profileVersion = static_cast<uint32_t>(Debug.ProfileVersion);
-	In.hasWorldUp = bDeclareWorldUp;
-	In.worldUp[0] = static_cast<float>(WorldUp.X);
-	In.worldUp[1] = static_cast<float>(WorldUp.Y);
-	In.worldUp[2] = static_cast<float>(WorldUp.Z);
-	In.assetText = ToUtf8(AssetText);
-	In.assetImportFlags = bAllowRestMismatch ? MIYURA_RIG_ASSET_IMPORT_ALLOW_REST_MISMATCH : 0u;
-	In.hasGround = bGround;
-	In.groundPoint[0] = 0.0;
-	In.groundPoint[1] = 0.0;
-	In.groundPoint[2] = GroundHeight;
-	In.groundNormal[0] = 0.0;
-	In.groundNormal[1] = 0.0;
-	In.groundNormal[2] = 1.0;
-	In.groundMargin = GroundMargin;
-	In.candidateMode = CandidateMode == EMiyuraCandidateMode::Suggest ? MiyuraHost::CandidateMode::Suggest : MiyuraHost::CandidateMode::NamingRules;
 	for (const FMiyuraChainOverride& O : ChainOverrides)
 	{
-		MiyuraHost::ChainOverrideDef D;
+		MiyuraHost::ChainOverride D;
 		D.rootBone = ToUtf8(O.RootBone);
-		D.ruleName = ToUtf8(O.RuleName);
 		D.presetName = ToUtf8(O.PresetName);
-		D.collisionEnabled = O.Collision == EMiyuraChainCollision::Keep ? -1 : (O.Collision == EMiyuraChainCollision::On ? 1 : 0);
-		D.hasFilter = O.bOverrideFilter;
-		D.group = static_cast<uint32_t>(O.Group);
-		D.ignoreMask = static_cast<uint32_t>(O.IgnoreMask);
-		D.targetRoot = ToUtf8(O.TargetRoot);
-		D.referenceBone = ToUtf8(O.ReferenceBone);
-		for (const FMiyuraCompanionDef& C : O.Companions)
-		{
-			D.companions.push_back(MiyuraHost::CompanionDef{static_cast<uint32_t>(C.Node), ToUtf8(C.CompanionRoot), static_cast<uint32_t>(C.CompanionNode)});
-		}
-		for (const FMiyuraOrientRefDef& R : O.OrientRefs)
-		{
-			MiyuraHost::OrientRefDef OD;
-			OD.node = static_cast<uint32_t>(R.Node);
-			const FMiyuraOrientTarget* T5[5] = {&R.N, &R.U, &R.D, &R.L, &R.R};
-			for (int k = 0; k < 5; ++k)
-			{
-				OD.t[k] = MiyuraHost::OrientTargetDef{ToUtf8(T5[k]->ChainRoot), static_cast<uint32_t>(T5[k]->Node), T5[k]->bTerminal};
-			}
-			D.orientRefs.push_back(OD);
-		}
-		D.contain = O.bContainment;
-		D.containFlags = O.bContainmentCapsule ? MIYURA_RIG_X4_CONTAIN_CAPSULE : 0u;
-		D.containMargin = O.ContainmentMarginM;
-		for (const FMiyuraNodeMaskDef& M : O.NodeMasks)
-		{
-			D.nodeMasks.push_back(MiyuraHost::NodeMaskDef{static_cast<uint32_t>(M.Collider), static_cast<uint64_t>(M.Mask)});
-		}
+		D.collision = O.Collision == EMiyuraChainCollision::Keep ? -1 : (O.Collision == EMiyuraChainCollision::On ? 1 : 0);
 		In.chainOverrides.push_back(D);
 	}
-	for (const FMiyuraX2Link& L : X2Links)
+	In.buildFlags = (bDisablePushout ? MIYURA_RIG_BUILD_FLAG_DISABLE_PUSHOUT : 0u) | (bDisableSheets ? MIYURA_RIG_BUILD_FLAG_DISABLE_SHEETS : 0u);
+	MiyuraHost::SessionSettings& S = In.session;
+	S.timePolicy = static_cast<uint32>(Session.Policy);
+	S.maxSubsteps = static_cast<uint32>(FMath::Clamp(Session.MaxSubsteps, 1, 64));
+	S.warmupSteps = static_cast<uint32>(FMath::Clamp(Session.WarmupSteps, 0, 600));
+	S.maxDtClamp = FMath::Clamp(Session.MaxDtClamp, 0.001f, 1.0f);
+	S.dropLateTime = Session.bDropLateTime;
+	S.rootLinearInertiaScale = FMath::Clamp(Session.RootLinearInertiaScale, 0.0f, 1.0f);
+	S.rootAngularInertiaScale = FMath::Clamp(Session.RootAngularInertiaScale, 0.0f, 1.0f);
+	In.ground = bGround;
+	In.groundHeight = GroundHeight;
+	In.groundMargin = GroundMargin;
+	FillDeclarations(In);
+	In.assetText = ToUtf8(AssetText);
+	if (!AssetText.IsEmpty())
 	{
-		In.x2Links.push_back(MiyuraHost::X2LinkDef{ToUtf8(L.RootA), ToUtf8(L.RootB), static_cast<uint32_t>(L.FirstDepth),
-		                                           static_cast<uint32_t>(L.PairCount), L.Stiffness, L.MaxStretchRatio});
+		ReadAssetBoneNames(AssetText, In.assetBones);  // v2 only: a v3 document is bound by the rig
 	}
-	In.deferredWarmup = static_cast<uint32_t>(Debug.DeferredWarmup);
-	In.chainFrameFlags = static_cast<uint32_t>(Debug.ChainFrameFlags);
-	In.moveCancelOverride = Debug.MoveCancelOverride;
-	In.nodeForce[0] = static_cast<float>(Debug.NodeForce.X);
-	In.nodeForce[1] = static_cast<float>(Debug.NodeForce.Y);
-	In.nodeForce[2] = static_cast<float>(Debug.NodeForce.Z);
+	// UE's FBX import renames bones; the rig's v3 binding falls back to a normalised name for those (a v2 list does not).
 
-	// 编辑期缓存
+	// editor-time caches
 	OutSkin = MiyuraHost::SkinData();
 	OutSkinBones.clear();
 	OutAnimated.clear();
@@ -839,14 +1062,6 @@ void UMiyuraRigAsset::FillBuildInput(MiyuraHost::BuildInput& In, MiyuraHost::Ski
 			OutSkin.weightBones.push_back(static_cast<uint32_t>(B));
 		}
 		OutSkin.weights.assign(SkinWeights.GetData(), SkinWeights.GetData() + SkinWeights.Num());
-		for (int32 M : SkinMeshIds)
-		{
-			OutSkin.meshIds.push_back(static_cast<uint32_t>(M));
-		}
-		if (OutSkin.meshIds.size() != static_cast<size_t>(SkinPositions.Num()))
-		{
-			OutSkin.meshIds.clear();
-		}
 	}
 	for (const FName& N : AnimatedBones)
 	{
@@ -878,7 +1093,7 @@ bool UMiyuraRigAsset::ApplySourceFlags(MiyuraHost::SkeletonData& Sk, const std::
 			}
 		}
 	}
-	// 蒙皮骨序须与骨架一致（同一参考骨架）；否则不交给 rig（与 Blender 一样不做骨名重映射以外的推断）
+	// the cached skin only goes to the rig when its bone order is this skeleton's
 	if (Skin.VertexCount() == 0 || SkinBones != Sk.names)
 	{
 		return false;
@@ -899,24 +1114,17 @@ FMiyuraSnapshotPtr UMiyuraRigAsset::GetSnapshot() const
 	return Snapshot;
 }
 
-void UMiyuraRigAsset::RefreshSnapshot(bool bTopologyChanged)
+void UMiyuraRigAsset::RefreshSnapshot()
 {
-	// 只在游戏线程上调用：读取 UPROPERTY，生成不可变快照后在锁内换指针
-	if (bTopologyChanged)
-	{
-		++TopologyRev;
-	}
-	++ParamRev;
-
+	// Game thread only: read the UPROPERTYs, build an immutable snapshot, swap the pointer under the lock
+	++Revision;
 	TSharedRef<FMiyuraAssetSnapshot, ESPMode::ThreadSafe> Snap = MakeShared<FMiyuraAssetSnapshot, ESPMode::ThreadSafe>();
-	Snap->TopologyRevision = TopologyRev;
-	Snap->ParamRevision = ParamRev;
+	Snap->Revision = Revision;
+	Snap->bMeshFit = bMeshFit;
 	FillBuildInput(Snap->Input, Snap->Skin, Snap->SkinBones, Snap->AnimatedBones);
-	// 预设检查：rig 拒收时 Details 给出“用插件默认重置”
 	FString Err;
 	BuildEffectivePresetsJson(&Err);
 	PresetsStatus = Err;
-
 	{
 		FScopeLock Lock(&SnapshotLock);
 		Snapshot = Snap;

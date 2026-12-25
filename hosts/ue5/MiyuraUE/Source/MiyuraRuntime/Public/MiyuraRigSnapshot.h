@@ -5,13 +5,13 @@
 #include "CoreMinimal.h"
 #include "MiyuraRigGlue.h"
 
+/** Immutable copy of everything the animation threads need from a UMiyuraRigAsset (never touches UObject properties). */
 struct FMiyuraAssetSnapshot
 {
-	uint32 TopologyRevision = 0;  // 变化时必须重建会话
-	uint32 ParamRevision = 0;     // 仅参数变化时先尝试热更新
-	MiyuraHost::BuildInput Input;  // skeleton / skin 指针为空，由节点在使用前填入
-	// [宿主对齐] 编辑期缓存：蒙皮（网格拟合）与骨名、参考动作里有轨道的骨骼
-	MiyuraHost::SkinData Skin;
+	uint32 Revision = 0;           // changes whenever any setting changes; the node rebuilds its session
+	MiyuraHost::BuildInput Input;  // skeleton / skin pointers are empty; the node fills them before building
+	bool bMeshFit = true;          // hand the skin cache to the rig
+	MiyuraHost::SkinData Skin;     // editor-time skin cache (mesh fit)
 	std::vector<std::string> SkinBones;
 	std::vector<std::string> AnimatedBones;
 };

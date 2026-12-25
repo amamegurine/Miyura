@@ -20,6 +20,8 @@ public:
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FText GetTooltipText() const override;
 	virtual FString GetNodeCategory() const override;
+	/** Editor viewport: chain nodes, X2 links and colliders of the running node while its bDebugDraw is on */
+	virtual void Draw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* PreviewSkelMeshComp) const override;
 
 protected:
 	virtual FText GetControllerDescription() const override;

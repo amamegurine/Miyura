@@ -1,200 +1,537 @@
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: GPL-3.0-or-later
-import json,bpy,numpy as np
-from . import bridge as b,vrm
-_SM,_g,_F,_D,_U,_I,by,_u,ns,_T,_pd="SUBSURF ARMATURE MULTIRES SOLIDIFY SHRINKWRAP DISPLACE CLOTH SOFT_BODY".split(),getattr,np.float32,np.float64,np.uint32,np.int64,b.by,b.u32,b.ns,b._T,b.default_presets_dir
-_tc,_tu,_tp,_tf=(_T[x] for x in "cupf")
-_as,_ob,_em,_cc,_la,_SH=np.asarray,lambda:_g(bpy.data,"objects",()),lambda n,t=_F:np.empty(n,t),np.concatenate,np.linalg,{"SPHERE":1,"CAPSULE":2,"BOX":5}
-_mw,_tpf,_u4,_ar=lambda o,t=_F:_as(o.matrix_world,t).reshape(4,4),lambda a:tuple(a.T.ravel()),lambda:_u(16,0,0,0),lambda t,x:by((t*len(x))(*x)) if x else None
-_fl=lambda o,a:_g(o,"parent",0)==a and _g(o,"parent_type",0)=="BONE" or any(_g(cn,"target",0)==a for cn in _g(o,"constraints",0) or ())
-OV={"add":set(),"rem":set(),"grp":{},"pre":{},"nocol":set()};EX={};DETECT=MF=0;VW=[];KA=[];_N=0xFFFFFFFF
-pbytes=lambda p:p.presets_json.encode() or b.rd(f"{_pd()}/default_presets.json")
-sample_pose_frame=lambda a,buf:a.pose.bones.foreach_get("matrix",buf)
-read_arm_world=lambda a,out:out.__setitem__(slice(None),_mw(a).T.ravel())
+"""Scene -> rig: skeleton / skin sampling, model building and session creation. All simulation math lives in the library."""
+import json
+
+import bpy
+import numpy as np
+
+from . import bridge as b, decl, vrm
+
+F32 = np.float32
+VRM_WARN = []  # warnings of the last VRM spring-root import
+DECL_WARN = []  # declarations of the last build whose bone / chain / object was not found
+FABRICS = ("silk_chiffon", "cotton_linen", "denim_wool", "leather_armor")
+DISCOVER_STRIP_NAMES = 1
+_SUBSURF_LIKE = {"SUBSURF", "MULTIRES", "SOLIDIFY", "SHRINKWRAP", "DISPLACE", "CLOTH", "SOFT_BODY"}
+_STRUCT_CON = {"IK", "COPY_ROTATION", "COPY_LOCATION", "COPY_SCALE", "LIMIT_ROTATION", "LIMIT_LOCATION", "SPLINE_IK",
+               "COPY_TRANSFORMS", "TRANSFORM", "DAMPED_TRACK", "TRACK_TO", "LOCKED_TRACK", "STRETCH_TO", "ARMATURE", "CHILD_OF"}
+_AXIS_ZUP_TO_YUP = (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0)
+
+
+def names_of(text):
+    return [t.strip() for t in str(text or "").replace("\n", ",").split(",") if t.strip()]
+
+
+def bone_names(text, known=()):
+    """A list of bone names. A PMX bone may be called " hair_1": the space is part of its name. Text typed as "a, b" still means
+    b when known has no " b"."""
+    raw = [t for t in str(text or "").replace("\n", ",").split(",") if t.strip()]
+    return [t.strip() if known and t not in known else t for t in raw]
+
+def cut_frames(p):
+    out = set()
+    for t in names_of(getattr(p, "cut_frames", "")):
+        try:
+            out.add(int(float(t)))
+        except ValueError:
+            pass
+    return out
+
+def host_convention(scale_length=1.0):
+    hc = b.new(b.HostConvention)
+    hc.matrix_order, hc.element_type, hc.quat_order, hc.bone_axis, hc.output_rotation_ref = 1, 0, 0, 2, 1
+    for i, v in enumerate(_AXIS_ZUP_TO_YUP):
+        hc.axis_map[i] = v
+    hc.unit_scale = float(scale_length)
+    return hc
+
+def world_matrix(obj):
+    return np.asarray(obj.matrix_world, dtype=np.float64).reshape(4, 4)
+
+def arm_scale(arm):
+    s = float(np.linalg.norm(world_matrix(arm)[:3, 0]))
+    return s if s > 1e-9 else 1.0
+
+def located_bones(act):
+    """Names of the bones whose position curves a bake wrote: all of its bones with bake_loc, else those of the cloth sheets."""
+    return (set(act.get("miyura", ())) if act.get("miyura_loc") else set()) | set(act.get("miyura_sheet", ()))
+
+def to_world(buf, a_world, out=None):
+    return np.matmul(buf, a_world.T.astype(buf.dtype), out=out)
+
+def sample_pose(arm, buf, a_world, out):
+    arm.pose.bones.foreach_get("matrix", buf.reshape(-1))
+    to_world(buf, a_world, out)
+
+def fcurves(arm):
+    ad = getattr(arm, "animation_data", None)
+    ac = ad.action if ad else None
+    if ac is None:
+        return []
+    handle = getattr(getattr(ad, "action_slot", None), "handle", None)
+    bags = [c.fcurves for ly in getattr(ac, "layers", ()) for st in getattr(ly, "strips", ()) for c in getattr(st, "channelbags", ())
+            if handle is None or getattr(c, "slot_handle", handle) == handle]
+    return [f for bag in bags for f in bag] or list(getattr(ac, "fcurves", ()))
+
 class rest_pose:
- def __init__(s,a):s.a,s.p=a,_g(a.data,"pose_position","REST")
- def _s(s,v):s.p!="REST" and (setattr(s.a.data,"pose_position",v),bpy.context.view_layer.update())
- __enter__,__exit__=(lambda s:s._s("REST")),(lambda s,*e:s._s(s.p))
+    def __init__(self, arm):
+        self.arm, self.old = arm, getattr(arm.data, "pose_position", None)
+
+    def _set(self, mode):
+        self.arm.data.pose_position = mode
+        if getattr(bpy.context, "view_layer", None) is not None:
+            bpy.context.view_layer.update()
+
+    def __enter__(self):
+        if self.old == "POSE":
+            self._set("REST")
+
+    def __exit__(self, *exc):
+        if self.old == "POSE":
+            self._set(self.old)
+
+class unbaked:
+    """Zero readback: while the input is sampled, the bones an earlier bake wrote follow the original animation again
+    (their baked curves muted, their local rotation / location at rest, the constraints that bake muted active), so a
+    re-bake reads the same input as the first one even when a chain is anchored on another chain's bone."""
+    def __init__(self, arm):
+        ad = getattr(arm, "animation_data", None)
+        act = ad.action if ad else None
+        self.arm, self.names = arm, set(act.get("miyura", ())) if act is not None else set()
+        self.loc_names, self.mc = located_bones(act) if act is not None else set(), list(act.get("miyura_mc", ())) if act is not None else []
+        self.saved = []
+
+    def __enter__(self):
+        if not self.names:
+            return self
+        pbs = self.arm.pose.bones
+        for f in fcurves(self.arm):
+            if not f.data_path.startswith('pose.bones["'):
+                continue
+            name, prop = f.data_path.split('"')[1], f.data_path.rsplit(".", 1)[-1]
+            if (prop == "rotation_quaternion" and name in self.names) or (prop == "location" and name in self.loc_names):
+                self.saved.append(("fc", f, f.mute))
+                f.mute = True
+        for n in self.names:
+            pb = pbs.get(n)
+            if pb is None:
+                continue
+            self.saved.append(("q", pb, tuple(pb.rotation_quaternion)))
+            pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+            if n in self.loc_names:
+                self.saved.append(("l", pb, tuple(pb.location)))
+                pb.location = (0.0, 0.0, 0.0)
+        for item in self.mc:
+            bone, _, j = item.partition("\t")
+            pb = pbs.get(bone)
+            if pb is not None and int(j) < len(pb.constraints):
+                self.saved.append(("c", pb.constraints[int(j)], pb.constraints[int(j)].mute))
+                pb.constraints[int(j)].mute = False
+        return self
+
+    def __exit__(self, *exc):
+        for kind, obj, v in reversed(self.saved):
+            if kind == "fc" or kind == "c":
+                obj.mute = v
+            elif kind == "q":
+                obj.rotation_quaternion = v
+            else:
+                obj.location = v
+        self.saved = []
+
+
 class disabled_mesh_modifiers:
- def __init__(s,sc):s.v=[m for o in sc.objects if o.type!="ARMATURE" for m in _g(o,"modifiers",()) if m.type in _SM and m.show_viewport]
- def _s(s,v):
-  for m in s.v:m.show_viewport=v
- __enter__,__exit__=(lambda s:s._s(False)),(lambda s,*a:s._s(True))
-def _pt(l,c,n=None):
- if n is None:n=_u4();l.query_counts(c,n)
- return {b.qbuf(l.get_preset_text,_tc,c,i,1):i for i in range(n[3])}
-def _gd(l,s,p):
- if _g(p,"ground_plane",0):G=ns(b.Ground);G.f,G.pt,G.n,G.m=1,(0,0,p.ground_z),(0,0,1),_g(p,"ground_margin",.012);l.session_set_ground(s,by(G))
-def _ex(p):
- g=lambda k,d=0:_g(p,k,d);E={};fs=lambda k:sum(map(int,g(k,()) or ()))
- if g("asset_on") and (a:=str(g("asset_path","")).strip()):E["asset"],E["arm"]=bpy.path.abspath(a),g("asset_rest")
- if g("up_on"):E["up"]=(*g("up_vec",(0,0,1)),)
- for k,n in (("wu","warmup"),("pv","prof"),("dr","diag_res"),("pz","pause")):(v:=g(n)) and E.__setitem__(k,int(v))
- for k,n in (("bf","bf_x"),("sf","sf_x"),("cf","cff_x")):(v:=fs(n)) and E.__setitem__(k,v)
- if (v:=g("mc_ov",-1.0))>=0:E["mco"]=v
- if any(v:=(*g("nforce",(0,0,0)),)):E["nf"]=v
- if (t:=_g(_g(bpy.data,"texts",{}),"get",lambda k:None)(g("adv_txt",""))) and (j:=t.as_string().strip()):E.update(json.loads(j))
- E.update(EX);return E
-def _fin(l,c,p,bd,E=None):
- E=_ex(p) if E is None else E;sf=(1 if _g(p,"ignore_masks",0) else 0)|(8 if bd else 0)|E.get("sf",0);gp=_g(p,"ground_plane",0)
- l.group_chains(c);l.select_colliders(c,_u(8,sf));l.run_preflight(c,int(p.auto_exclude));f=int(p.arc_length)|8|32*(not _g(p,"force_skirt_x9",1))|1024*(p.hinge_yield or gp)|4096*bool(gp)|2048*p.seg_dimless|E.get("bf",0);l.build_model(c,_u(16,f,0,v) if (v:=E.get("pv")) else _u(8,f))
-def _cols(a,ix,txt,dr,rm=None):
- ph,pr,bs,sn,wc,rbs=set(),[],a.data.bones,set(),[],[];awt=_mw(a,_D).T;sc=_la.norm(awt[0])
- for it in txt.split(","):
-  if it:=it.strip():nm,_,rt=it.partition(":");sn.add(nm:=nm.strip());i=ix[nm];pr.append(b.ColliderPrim(2,i,i,-1,0,0,(float(rt) if rt.strip() else dr)/sc,(0,0,0),(0,bs[i].length,0)))
- for o in _ob():
-  if (rb:=_g(o,"mmd_rigid",0)) and (nm:=_g(rb,"bone","")) in ix:
-   tp=str(_g(rb,"type",""));ph.add(nm) if tp in ("1","2") else tp=="0" and rbs.append((o,rb,nm))
- if st:=[t for t in rbs if t[2] not in ph|sn]:
-  xf=lambda m:(m.reshape(-1,4,4).astype(_D)@awt).reshape(-1,16);nb=len(bs)*16;fl=[_fl(o,a) for o,_,_ in st]
-  if not (af:=all(fl)) and rm is None:rm=_em(nb);bs.foreach_get("matrix_local",rm)
-  rmw,pmw=(None if af else xf(rm)),(sample_pose_frame(a,pm:=_em(nb)),xf(pm))[1] if any(fl) else None
-  for (o,rb,nm),fw in zip(st,fl):
-   i=ix[nm];dm=[*map(float,_g(o,"dimensions",0) or ())];ds=[v for v in dm if v>0]
-   wc.append(b.WorldColliderPrim(i,-1,0,1,_SH.get(str(_g(rb,"shape","")).upper(),0),0,0.5*min(ds) if ds else dr,(*dm,0,0,0)[:3],_tpf(_mw(o,_D)),(*(pmw if fw else rmw)[i],)))
- return ph-sn,pr,wc
-def _pmx(a,ix):
- bn=lambda o:_g(_g(o,"mmd_rigid",0),"bone","");obs=_ob()
- rb=[o for o in obs if _g(o,"mmd_type","")=="RIGID_BODY" and bn(o) in ix]
- if not any(o.mmd_rigid.type!="0" for o in rb):return
- pw=sample_pose_frame(a,pm:=_em(len(ix)*16)) or pm.reshape(-1,4,4).astype(_D)@_mw(a,_D).T;bd=[]
- for o in rb:
-  r,m=o.mmd_rigid,_mw(o,_D);k=int(r.type);sh=str(r.shape);e=np.ptp(_as(o.bound_box,_D),0)*_la.norm(m[:3,:3],axis=0)
-  if sh=="CAPSULE":q=(e[0]+e[1])/4;z=(q,max(e[2]-2*q,0),0);m=m@[[1,0,0,0],[0,0,-1,0],[0,1,0,0],[0,0,0,1]]
-  else:z=(*(e/2),) if sh=="BOX" else (e.mean()/2,0,0)
-  bi=ix[bn(o)];bd.append(b.PhysBody(bi,k,_SH.get(sh,5),r.collision_group_number,sum(1<<i for i,v in enumerate(r.collision_group_mask) if v),0,z,_tpf(m),(*pw[bi].ravel(),) if _fl(o,a) and k==0 else (0,)*16))
- ox={o.name:i for i,o in enumerate(rb)}
- jt=[(ox[u.name],ox[v.name]) for o in obs if _g(o,"mmd_type","")=="JOINT" and (c:=_g(o,"rigid_body_constraint",0)) and (u:=c.object1) and (v:=c.object2) and {u.name,v.name}<=ox.keys()]
- return (b.PhysBody*len(bd))(*bd),(b.PhysJoint*len(jt))(*jt)
-def _skin(l,c,a,ix):
- iv,P,C,B,W,M,fi=_la.inv(_mw(a,_D)),[],[],[],[],[],np.fromiter
- for o in _ob():
-  if o.type!="MESH":continue
-  sk=any(m.type=="ARMATURE" and _g(m,"object",0)==a for m in o.modifiers)
-  if not(sk or o.parent==a and o.parent_type=="BONE" and o.parent_bone in ix and not o.hide_viewport and o.display_type not in("WIRE","BOUNDS")):continue
-  vs=o.data.vertices;n=len(vs);co=_em(n*3);vs.foreach_get("co",co);m=iv@_mw(o,_D);P.append(co.reshape(-1,3)@m[:3,:3].T+m[:3,3]);M.append(np.full(n,len(M),_U))
-  if sk:
-   gs=[v.groups for v in vs];C.append(fi(map(len,gs),_U,n))
-   B.append(_as([ix.get(g.name,-1) for g in o.vertex_groups],_I)[fi((x.group for g in gs for x in g),_I)].astype(_U));W.append(fi((x.weight for g in gs for x in g),_F))
-  else:C.append(np.ones(n,_U));B.append(np.full(n,ix[o.parent_bone],_U));W.append(np.ones(n,_F))
- if not P:return 0
- P,C,B,W,M=_cc(P).astype(_F),_cc(C),_cc(B),_cc(W),_cc(M);O=np.zeros(len(C)+1,_U);np.cumsum(C,dtype=_U,out=O[1:]);x=ns(b.MeshFitIn);x.n=len(C)
- x.pos,x.wo,x.wb,x.w,x.mi=(q.ctypes.data for q in (P,O,B,W,M));l.set_skin(c,by(x));return 1
-def _chains(l,c):
- mc=ns(b.ModelCounts);l.query_model_counts(c,by(mc))
- return mc,[((f:=ns(b.ChainInfo)),l.get_chain_info(c,i,by(f)))[0] for i in range(mc.ch)]
-def _vg(l,c,V,pa,hd,tl):
- n=_u4();l.query_counts(c,n);pn=_pt(l,c,n);rn=[b.qbuf(l.get_rule_text,_tc,c,i,1,0) for i in range(n[1])];hr=rn.index("hair") if "hair" in rn else -9;P,T=hd.reshape(-1,3),tl.reshape(-1,3);x=ns(b.ClassifyRes);ch=0
- def sl(k,f):q=b.qbuf(l.get_chain_bones,_tu,c,k);L=_la.norm(np.diff(P[q],axis=0),axis=1).sum()+(f.nodes>len(q))*_la.norm(T[q[-1]]-P[q[-1]]);return pn.get("short_hair" if L<0.1*V["H"] else "long_hair",-2)
- for k,f in enumerate(_chains(l,c)[1]):
-  r,q=f.root,-1
-  if s:=V["sname"].get(r,"").encode():l.classify_name(c,s,len(s),by(x));q=x.ri if x.m and not x.np else -1
-  if f.src==1:
-   if f.rule!=hr:continue
-   if q not in (-1,hr):l.set_chain_group(c,k,q);ch=1
-   elif f.preset in (pn.get("short_hair",-9),pn.get("long_hair",-9)) and (z:=sl(k,f))!=f.preset:l.set_chain_preset(c,k,z);ch=1
-  elif q>=0:
-   l.set_chain_group(c,k,q);ch=1
-   if q==hr:l.set_chain_preset(c,k,sl(k,f))
-  elif f.rule<0 and f.preset==pn.get("accessory",-9):
-   while r>=0 and r!=V["head"]:r=pa[r]
-   if r>=0:l.set_chain_preset(c,k,sl(k,f));ch=1
- ch and l.group_chains(c)
-def _x4(a,ix):
- r=[]
- for o in sorted(_ob(),key=lambda o:o.name):
-  if not 1<=(k:=int(_g(o,"get",lambda*_:0)("miyura_x4",0)))<=4 or o.parent!=a or o.parent_type!="BONE" or o.parent_bone not in ix:continue
-  from mathutils import Matrix,Vector
-  L=Matrix.Translation((0,a.data.bones[o.parent_bone].length,0))@o.matrix_parent_inverse@o.matrix_basis;d=float(_g(o,"empty_display_size",0.05));i=ix[o.parent_bone];t=k in(1,3)
-  q=L@Vector((0,float(o.get("miyura_len",2*d)),0)) if t else L.to_3x3()@Vector((0,0,1)) if k==4 else L.translation
-  r.append((k,i,i if t else _N,_N,0,int(o.get("miyura_x4_flags",0))&3,ra:=float(o.get("miyura_ra",d)),float(o.get("miyura_rb",ra)),tuple(L.translation),tuple(q)))
- return r
-def build_pipeline(l,a,p,rb=None,pb=None):
- assert a and a.type=="ARMATURE"
- c=_tp();l.create(by(c));E=_ex(p)
- try:
-  hc=(_tu*34)(136);l.get_host_preset(0,hc);l.set_host_convention(c,hc);read_arm_world(a,aw:=_em(16));l.set_armature_world(c,aw.ctypes.data,0)
-  r=rb or b.rd(f"{_pd()}/naming_rules.json");l.load_rules(c,r,len(r));d=pb or pbytes(p);l.load_presets(c,d,len(d))
-  for m,nm,*_ in b.get_param_meta(l):
-   if m.f&16 and (v:=_g(p,b.pid(nm)))!=m.df:x,_,f=nm.partition(".");l.set_extension_param(c,int(x[1:]),f:=f.encode(),len(f),by(_tf(v)),1)
-  for i,v in E.get("ext",{}).items():l.set_extension_enabled(c,int(str(i).lstrip("x")),int(v))
-  bs,pbs=a.data.bones,a.pose.bones;n=len(bs);rm,hd,tl=(_em(n*k) for k in (16,3,3))
-  for k,v in (("matrix",rm),("head",hd),("tail",tl)):bs.foreach_get(k+"_local",v)
-  nms=[x.name for x in bs];ix={s:i for i,s in enumerate(nms)};ac=a.animation_data and a.animation_data.action;pa=[ix[x.parent.name] if x.parent else -1 for x in bs]
-  an={f.data_path.split('"')[1] for f in _g(ac,"fcurves",0) or () if f.data_path.startswith('pose.bones["')}-set(ac.get("miyura",()) if ac else ())
-  global DETECT,MF,VW;MF=0;pr=wc=();VW=[]
-  with rest_pose(a):
-   bd=_pmx(a,ix);V=None if bd or not _g(p,"use_vrm",1) or not (vp:=_g(p,"vrm_path","").strip()) else vrm.load(b.rd(bpy.path.abspath(vp)),nms,pa,hd,rm);VE=V["end"] if V else ()
-   be=(b.BoneEntry*n)(*(((e:=s.encode()),len(e),pa[i],(s in an)|2*bool(q.constraints)|4*bool(_g(x,"use_deform",0))|8*bool(_g(_g(q,"mmd_bone",0),"is_tip",0) or i in VE)) for i,(s,x,q) in enumerate(zip(nms,bs,pbs))))
-   l.load_skeleton(c,by(b.SkelDesc(40,n,b.ct.addressof(be),*(q.ctypes.data for q in (rm,hd,tl)))))
-   if (u:=E.get("up")) is not None:l.set_world_up(c,(_tf*3)(*u))
-   skp=bool(bd and _g(p,"pmx_skip_static",0));ph,pr,wc=((),(),()) if bd else _cols(a,ix,p.col_bones,p.col_radius,rm);DETECT=2 if V else int(bool(bd));sk=(not bd or skp) and not wc and _g(p,"mesh_fit",1) and _skin(l,c,a,ix)
-  if bd:b0,b1=bd;l.set_physics_rig(c,by(b0),len(b0),by(b1) if b1 else None,len(b1),2 if skp else 0)
-  else:
-   if V:VW,cl=V["warn"],V["cand"]
-   else:ci=[ix[s] for s in nms if s in ph] if ph else (l.suggest_candidates(c),sg:=_u4(),[i for i in range(n) if (l.get_suggestion(c,i,sg),sg[1])[1]])[2];cl=[(i,-1,0) for i in ci]
-   l.set_candidates(c,_u(*[x for t in cl for x in (*t,0)]) if cl else None,len(cl))
-   for k,fn in (("add",l.manual_add_chain_root),("rem",l.manual_remove_chain_root)):
-    for s in OV[k]&ix.keys():fn(c,ix[s])
-  l.discover_chains(c);l.group_chains(c);V and _vg(l,c,V,pa,hd,tl)
-  if OV["grp"] or OV["pre"]:
-   cnt=_u4();l.query_counts(c,cnt);pn=_pt(l,c,cnt)
-   rn={b.qbuf(l.get_rule_text,_tc,c,i,1,0):i for i in range(cnt[1])}
-   for k,inf in enumerate(_chains(l,c)[1]):
-    nm=nms[inf.root]
-    if (g:=OV["grp"].get(nm)) in rn:l.set_chain_group(c,k,rn[g])
-    if (pt:=OV["pre"].get(nm)) in pn:l.set_chain_preset(c,k,pn[pt])
-   l.group_chains(c)
-  nc,fl=OV.get("nocol"),E.get("flt",{});ri={nms[f.root]:k for k,f in enumerate(_chains(l,c)[1])};RI=lambda r:ri[r] if isinstance(r,str) else int(r)
-  for r,k in ri.items() if nc or fl else ():
-   if r in nc:l.set_chain_collision_enabled(c,k,0)
-   if (v:=fl.get(r)):l.set_chain_filter(c,k,*v)
-  for r,t in E.get("target",{}).items():l.set_chain_target(c,RI(r),RI(t) if t not in ("",None,-1) else -1)
-  if rf:=E.get("ref"):a=[-1]*len(ri);[a.__setitem__(RI(r),ix.get(v,-1) if isinstance(v,str) else int(v)) for r,v in rf.items()];l.set_chain_reference_bones(c,(_T["i"]*len(a))(*a),len(a))
-  for r,d in E.get("comp",{}).items():
-   for nd,q in d.items():q=[b.CompRef(RI(x),int(y)) for x,y in q];l.set_chain_companions(c,RI(r),int(nd),_ar(b.CompRef,q),len(q))
-  for r,d in E.get("orient",{}).items():
-   for nd,q in d.items():o=ns(b.OrientRef);o.t[:]=[v for x,y,z in q for v in (RI(x),int(y),int(z))];l.set_node_orient_ref(c,RI(r),int(nd),by(o))
-  if _g(p,"skirt_x2",1):o=by(b.X2Opts(16,1,0.5,1.2));l.physics_rig_auto_x2(c,o,4) if bd else l.auto_x2_for_preset(c,b"skirt",5,o,4)
-  if x2:=E.get("x2"):q=[b.X2Link(RI(a),RI(z),int(fd),int(pc),float(st),float(ms)) for a,z,fd,pc,st,ms in x2];l.set_x2_links(c,_ar(b.X2Link,q),len(q))
-  if not bd:pr=[*pr,*(b.ColliderPrim(*t) for t in V["prims"] if not _g(p,"vrm_skip_colliders",0))] if V else pr;l.set_collider_prims(c,_ar(b.ColliderPrim,pr),len(pr))
-  if wc:l.add_world_collider_prims(c,_ar(b.WorldColliderPrim,wc),len(wc))
-  if sk:
-   mo=None;mm=max(0.0,min(30.0,float(_g(p,"mesh_fit_margin_mm",0.0))));tf=bool(_g(p,"mesh_fit_tapered",0))
-   if mm>0.0 or tf:mo=b.MeshFitOpts();l.mesh_fit_options_default(by(mo));mo.rm=mm*1e-3;mo.f|=4*tf
-   l.fit_mesh_colliders(c,None,by(mo) if mo else None)
-   l.get_mesh_fit_info(c,by(f:=ns(b.MeshFitInfo)));MF=f.fit
-  if x4:=_x4(a,ix):l.set_x4_prims(c,_ar(b.X4Prim,x4),len(x4))
-  for r,(f,m) in E.get("contain",{}).items():o=ns(b.X4Cont);o.f,o.m=int(f),float(m);l.auto_x4_containment(c,RI(r),by(o))
-  if _g(p,"skirt_g10",0):l.auto_target_chains(c,b"skirt",5,by(_u(16,0,0,0)))
-  for r,d in E.get("nmask",{}).items():
-   for ci,m in d.items():l.set_collider_node_mask(c,RI(r),int(ci),int(m))
-  _fin(l,c,p,bd,E);return c,nms,*(r:=_chains(l,c)),r[0].col
- except Exception:l.destroy(c);raise
-def dyn(E):
- q=[]
- for nm,t,r,fr in E.get("dyn",()):
-  if o:=bpy.data.objects.get(nm):m=_mw(o,_D);q.append(b.DynCol(int(t),float(r),float(fr),0,(*m[:3,3],),(*(m[:3,3]+m[:3,1]),) if int(t)==2 else (0,0,0)))
- return (b.DynCol*len(q))(*q),len(q)
-def grab(E,a):
- ix={x.name:i for i,x in enumerate(a.data.bones)};q=[]
- for bn,nm,w,mp,f in E.get("grab",()):
-  if (o:=bpy.data.objects.get(nm)) and bn in ix:q.append(b.Grab(ix[bn],int(f),(*_mw(o,_D)[:3,3],),float(w),float(mp)))
- return q
-def open_session(sc,a,p,cache=False,*ex):
- l=b.load_lib(p.dll_path);E=_ex(p)
- if E.get("asset"):from . import assets;c,_,cnt,*_=assets.load(l,a,p)
- else:c,_,cnt,*_=build_pipeline(l,a,p,*ex)
- s=_tp()
- try:
-  g=ns(b.SessionCfg);l.session_config_default(by(g));gr=_g(p,"bake_grid",0) and not cache;tp=g.tp=1 if gr else int(p.time_policy)-2*(p.time_policy=="4"and not cache);rn=sc.render
-  sf=max(1.0,rn.fps/(_g(rn,"fps_base",1) or 1));g.insp,g.ts=1,p.time_scale
-  if tp>1:g.sub,g.fs,g.vs=(max(1,min(64,p.substeps)),1,0) if tp!=3 else (1,0,p.max_var_step);g.td,g.ta=E.get("tp",(g.td,g.ta))
-  g.fl|=E.get("dr",0)
-  if cache and int(p.disc_policy)==1:g.disc,g.si,g.ms,g.hc=1,10,64,256
-  l.session_create(c,by(g),by(s));_gd(l,s,p);(w:=E.get("wu")) and not g.disc and l.session_set_deferred_warmup(s,int(w));si=ns(b.SessionInfo);l.session_query_info(s,by(si))
-  (v:=E.get("cf")) and l.session_set_chain_frame_flags(s,-1,v);(v:=E.get("mco")) is not None and l.session_set_chain_move_cancel_override(s,-1,float(v))
-  if v:=E.get("nf"):KA[:]=[nf:=np.tile(_as(v,_F),si.tn)];l.session_set_node_forces(s,nf.ctypes.data,0)
-  if E.get("dyn"):l.session_set_dynamic_colliders(s,*dyn(E),None,0)
-  return l,c,s,si.nb,si.no,_as(b.qbuf(l.session_get_output_bones,_tu,s),_U),sf/g.fps if gr else 1.0/sf,cnt
- except Exception:l.session_destroy(s);l.destroy(c);raise
+    def __init__(self, scene):
+        self.mods = [m for o in scene.objects if o.type != "ARMATURE" for m in getattr(o, "modifiers", ()) if m.type in _SUBSURF_LIKE and m.show_viewport]
+
+    def __enter__(self):
+        for m in self.mods:
+            m.show_viewport = False
+
+    def __exit__(self, *exc):
+        for m in self.mods:
+            m.show_viewport = True
+
+def presets_text(p):
+    raw = (getattr(p, "presets_json", "") or "").strip()
+    doc = json.loads(raw) if raw else json.loads(b.read_bytes(b.presets_dir() + "/default_presets.json"))
+    tier = getattr(p, "fabric", "")
+    if tier in FABRICS and not raw:
+        for pr in doc.get("presets", ()):
+            if str(pr.get("solver_kind", "")).startswith("cloth_sheet."):
+                pr["fabric_tier"] = tier
+    return json.dumps(doc).encode("utf-8")
+
+
+class Skeleton:
+    def __init__(self, arm):
+        bones, pbones, aw = arm.data.bones, arm.pose.bones, world_matrix(arm)
+        n = len(bones)
+        self.names = [x.name for x in bones]
+        self.index = {s: i for i, s in enumerate(self.names)}
+        self.parent = [self.index[x.parent.name] if x.parent else -1 for x in bones]
+        rest, hd, tl = np.empty((n, 4, 4), F32), np.empty((n, 3), F32), np.empty((n, 3), F32)
+        bones.foreach_get("matrix_local", rest.reshape(-1))
+        bones.foreach_get("head_local", hd.reshape(-1))
+        bones.foreach_get("tail_local", tl.reshape(-1))
+        self.rest = to_world(rest, aw)
+        self.head, self.tail = (hd @ aw[:3, :3].T + aw[:3, 3]).astype(F32), (tl @ aw[:3, :3].T + aw[:3, 3]).astype(F32)
+        ad = getattr(arm, "animation_data", None)
+        baked = set(ad.action.get("miyura", ())) if ad and ad.action is not None else set()
+        ac = {f.data_path.split('"')[1] for f in fcurves(arm) if f.data_path.startswith('pose.bones["')} - baked
+        # A PMX bone that follows another one (the "additional transform" of mmd_tools) is driven like an animated bone, whatever
+        # its name says: an arm-to-chest helper is no breast. A dynamic rigid body on it means that the author simulates it.
+        rb = [getattr(o, "mmd_rigid", None) for o in bpy.data.objects if getattr(o, "mmd_type", "") == "RIGID_BODY"]
+        dyn = {x.bone for x in rb if x is not None and str(x.type) != "0"}
+        cons = [[cn for cn in getattr(q, "constraints", ()) if not getattr(cn, "mute", False)
+                 and not getattr(cn, "name", "").startswith("mmd_tools_rigid")] for q in pbones]
+        ac |= {q.name for q, cs in zip(pbones, cons) if q.name not in dyn and any(getattr(cn, "name", "").startswith("mmd_additional") for cn in cs)}
+        # TODO: any curve counts as animation, so a VMD that keys a skirt or hair bone at rest only keeps its chain out of
+        # the discovery (mesh mode); test for motion away from the rest pose instead, as the Unreal host does.
+        flags = [(s in ac) | 2 * any(getattr(cn, "type", "") in _STRUCT_CON for cn in cs)
+                 | 4 * bool(getattr(x, "use_deform", 0)) | 8 * bool(getattr(getattr(q, "mmd_bone", None), "is_tip", False))
+                 for s, x, q, cs in zip(self.names, bones, pbones, cons)]
+        self.entries = (b.BoneEntry * n)(*[(s.encode(), len(s.encode()), par, f) for s, par, f in zip(self.names, self.parent, flags)])
+
+    def desc(self):
+        d = b.new(b.SkeletonDesc)
+        d.bone_count, d.bones = len(self.names), b.ct.addressof(self.entries)
+        d.rest_matrices, d.head_positions, d.tail_positions = self.rest.ctypes.data, self.head.ctypes.data, self.tail.ctypes.data
+        return d
+
+def skin_arrays(arm, index):
+    pos, cnt, bone, wt = [], [], [], []
+    for o in bpy.data.objects:
+        if o.type != "MESH" or getattr(o, "hide_viewport", False):
+            continue
+        skinned = any(m.type == "ARMATURE" and getattr(m, "object", None) == arm for m in o.modifiers)
+        if not skinned and not (o.parent == arm and o.parent_type == "BONE" and o.parent_bone in index):
+            continue
+        vs, m = o.data.vertices, world_matrix(o)
+        n = len(vs)
+        co = np.empty(n * 3, F32)
+        vs.foreach_get("co", co)
+        pos.append((co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]).astype(F32))
+        if skinned:
+            gs = [v.groups for v in vs]
+            gmap = np.asarray([index.get(g.name, -1) for g in o.vertex_groups], np.int64)
+            k = np.fromiter(map(len, gs), np.int64, n)
+            gi = np.fromiter((x.group for g in gs for x in g), np.int64, int(k.sum()))
+            w = np.fromiter((x.weight for g in gs for x in g), F32, int(k.sum()))
+            bi, vid = gmap[gi], np.repeat(np.arange(n), k)
+            keep = bi >= 0
+            cnt.append(np.bincount(vid[keep], minlength=n))
+            bone.append(bi[keep])
+            wt.append(w[keep])
+        else:
+            cnt.append(np.ones(n, np.int64))
+            bone.append(np.full(n, index[o.parent_bone], np.int64))
+            wt.append(np.ones(n, F32))
+    if not pos:
+        return None
+    c = np.concatenate(cnt)
+    off = np.zeros(len(c) + 1, np.uint32)
+    np.cumsum(c, out=off[1:])
+    return np.concatenate(pos), off, np.concatenate(bone).astype(np.uint32), np.concatenate(wt).astype(F32)
+
+class Model:
+    def __init__(self, lib, ctx, sk, perm=None):
+        self.lib, self.ctx, self.sk, self.perm = lib, ctx, sk, perm
+        self.counts = lib.struct("query_model_counts", b.ModelCounts, ctx)
+        # a full-form asset runs its stored model (asset mode): there are no discovered chains to list
+        n = 0 if lib.has("get_asset_info") and lib.struct("get_asset_info", b.AssetInfo, ctx).mode else lib.count("get_chain_count", ctx)
+        self.chains = [lib.struct("get_chain_info", b.ChainInfo, ctx, i) for i in range(n)]
+
+    def close(self):
+        if self.ctx:
+            self.lib.destroy(self.ctx)
+            self.ctx = None
+
+
+def _roots_left_out(lib, ctx, sk, roots):
+    """The names of `roots` that no discovered chain runs through or hangs from. A chain the discovery finds has its weightless
+    end bones cut off; a manual root keeps every bone as given, so the spring roots of a VRM file only go in as manual roots
+    where the discovery has nothing."""
+    have = set()
+    for i in range(lib.count("get_chain_count", ctx)):
+        have.update(lib.u32s("get_chain_bones", ctx, i))
+        have.add(lib.struct("get_chain_info", b.ChainInfo, ctx, i).anchor_bone)
+    return [nm for nm in roots if sk.index[nm] not in have]
+
+
+def _apply_overrides(lib, ctx, sk, p):
+    off = set(bone_names(getattr(p, "no_collision", ""), sk.index))
+    ov_raw = (getattr(p, "preset_overrides", "") or "").strip()
+    ov = json.loads(ov_raw) if ov_raw else {}
+    pmap = {lib.text("get_preset_name", ctx, k): k for k in range(lib.count("get_preset_count", ctx))} if ov else {}
+    for i in range(lib.count("get_chain_count", ctx)):
+        ci = lib.struct("get_chain_info", b.ChainInfo, ctx, i)
+        nm = sk.names[ci.root_bone]
+        if nm in off:
+            lib.set_chain_collision_enabled(ctx, i, 0)
+        # not on a chain the rig rejected or the user removed (5): a preset assignment would revive a removed chain
+        if nm in ov and ov[nm] in pmap and ci.skip_reason not in (1, 2, 3, 5):
+            lib.set_chain_preset(ctx, i, pmap[ov[nm]])
+    apply_collider_overrides(lib, ctx, sk, p)
+
+
+COLLIDER_DISABLE, COLLIDER_RADIUS, COLLIDER_MARGIN = 1, 2, 4
+
+
+def collider_overrides(p):
+    """Persisted per-collider overrides: [{"a": bone, "b": bone, "zone": mask, "off": bool, "r": radius|None, "m": margin|None}]."""
+    raw = (getattr(p, "collider_overrides", "") or "").strip()
+    return json.loads(raw) if raw else []
+
+
+def overridable(zone):
+    """The rig takes overrides for colliders in one of the four body zones only (fitted colliders); native ones (PMX rigid
+    bodies, VRM, objects) carry their own layers and are edited at their source."""
+    z = int(zone)
+    return 0 < z <= 0xF and (z & (z - 1)) == 0
+
+
+def apply_collider_overrides(lib, ctx, sk, p):
+    for o in collider_overrides(p):
+        if o.get("a") not in sk.index or (o.get("b") and o["b"] not in sk.index) or not overridable(o.get("zone", 0)):
+            continue  # bones renamed or removed, or a collider the rig cannot override: kept stored, ignored here
+        d = b.new(b.ColliderOverride)  # "b" == "" is a sphere / single-bone collider (bone_b -1)
+        d.bone_a, d.bone_b, d.zone_layer_mask = sk.index[o["a"]], sk.index[o["b"]] if o.get("b") else -1, int(o["zone"])
+        d.flags = (COLLIDER_DISABLE if o.get("off") else 0) | (COLLIDER_RADIUS if o.get("r") is not None else 0) | \
+                  (COLLIDER_MARGIN if o.get("m") is not None else 0)
+        d.radius, d.margin = float(o.get("r") or 0.0), float(o.get("m") or 0.0)
+        lib.set_collider_override(ctx, b.by(d))
+
+
+def scene_frame_dt():
+    """1 / scene frame rate: the build-time frame interval of the frame-based extension fields (X5 thresholds and fades)."""
+    r = getattr(getattr(bpy.context, "scene", None), "render", None) if bpy.context else None
+    fps = float(getattr(r, "fps", 0) or 0) / float(getattr(r, "fps_base", 1.0) or 1.0)
+    return min(1.0, 1.0 / fps) if fps > 0 else None
+
+
+def build_pipeline(lib, arm, p, rules=None, presets=None):
+    ctx = b.P()
+    lib.create(b.by(ctx))
+    try:
+        dt = float(getattr(p, "nominal_dt", 0.0) or 0.0) or scene_frame_dt()
+        if dt is not None and lib.has("set_nominal_frame_dt"):
+            lib.set_nominal_frame_dt(ctx, min(1.0, dt))
+        rules = rules or b.read_bytes(b.presets_dir() + "/naming_rules.json")
+        presets = presets or presets_text(p)
+        lib.load_rules(ctx, rules, len(rules))
+        lib.load_presets(ctx, presets, len(presets))
+        lib.set_host_convention(ctx, b.by(host_convention(bpy.context.scene.unit_settings.scale_length if bpy.context else 1.0)))
+        with rest_pose(arm):
+            sk = Skeleton(arm)
+            lib.load_skeleton(ctx, b.by(sk.desc()))
+            lib.set_world_up(ctx, (b.D * 3)(*[float(v) for v in getattr(p, "world_up", (0.0, 0.0, 1.0))]))
+            skin = skin_arrays(arm, sk.index) if getattr(p, "mesh_fit", True) else None
+            # native colliders and PMX rigid bodies are read at the rest pose
+            colliders, missing = decl.scene_colliders(p, arm, sk, bpy.data.objects) if lib.has("add_collider") else ([], [])
+            physics = decl.pmx_bodies(bpy.data.objects, sk) if getattr(p, "use_pmx", False) and lib.has("set_physics_rig") else None
+        DECL_WARN[:] = [f"物体 {n}" for n in missing]
+        if getattr(p, "use_pmx", False) and physics is None:
+            DECL_WARN.append("PMX 模式：场景里没有 mmd_tools 刚体")
+        if skin is not None:
+            d = b.new(b.SkinDesc)
+            d.vertex_count, d.positions, d.weight_offsets, d.weight_bones, d.weights = len(skin[0]), *(a.ctypes.data for a in skin)
+            lib.set_skin(ctx, b.by(d))
+        for nm in bone_names(getattr(p, "add_roots", ""), sk.index):
+            if nm in sk.index:
+                lib.manual_add_chain_root(ctx, sk.index[nm])
+        roots, skipped = [], set(bone_names(getattr(p, "skip_roots", ""), sk.index))
+        if getattr(p, "use_vrm", False) and str(getattr(p, "vrm_path", "")).strip():
+            raw = b.read_bytes(bpy.path.abspath(p.vrm_path))
+            roots, model_warn, _ = vrm.spring_roots(raw, sk.names)
+            if getattr(p, "vrm_colliders", False) and lib.has("add_collider"):
+                vc, vw = decl.vrm_colliders(raw, sk)
+                colliders += vc
+                model_warn = model_warn + vw
+            VRM_WARN[:] = model_warn
+        for nm in skipped:
+            if nm in sk.index:
+                lib.manual_remove_chain_root(ctx, sk.index[nm])
+        decl.apply_context(lib, ctx, p, colliders, physics, skin is not None)
+        flags = DISCOVER_STRIP_NAMES if getattr(p, "strip_names", False) else 0
+        lib.discover_chains(ctx, flags)
+        roots = _roots_left_out(lib, ctx, sk, [nm for nm in roots if nm not in skipped]) if roots else []
+        for nm in roots:
+            lib.manual_add_chain_root(ctx, sk.index[nm])
+        if roots:
+            lib.discover_chains(ctx, flags)
+        _apply_overrides(lib, ctx, sk, p)
+        DECL_WARN.extend(decl.apply_chains(lib, ctx, sk, p))
+        bo = b.new(b.BuildOptions)
+        bo.flags = (1 if getattr(p, "disable_pushout", False) else 0) | (2 if getattr(p, "disable_sheets", False) else 0) | decl.build_flags(p)
+        lib.build_model(ctx, b.by(bo))
+        return Model(lib, ctx, sk)
+    except Exception:
+        lib.destroy(ctx)
+        raise
+
+def make_model(lib, arm, p):
+    if getattr(p, "asset_on", False) and str(getattr(p, "asset_path", "")).strip():
+        from . import assets
+        return assets.load(lib, arm, p)
+    return build_pipeline(lib, arm, p)
+
+def session_config(p):
+    c = b.new(b.SessionConfig)
+    c.time_policy, c.max_substeps, c.input_space = int(getattr(p, "time_policy", "1")), max(1, min(64, int(getattr(p, "substeps", 4)))), 0
+    c.initial_warmup_steps, c.fixed_dt_seconds = max(0, int(getattr(p, "warmup_steps", 0))), 1.0 / 60.0
+    c.max_dt_clamp, c.time_scale = max(1e-4, float(getattr(p, "max_dt_clamp", 0.1))), float(getattr(p, "time_scale", 1.0))
+    c.root_linear_inertia_scale, c.root_angular_inertia_scale = float(getattr(p, "lin_inertia", 1.0)), float(getattr(p, "ang_inertia", 1.0))
+    return c
+
+def set_ground(lib, sess, p):
+    g = b.new(b.Ground)
+    if getattr(p, "ground_plane", False):
+        fr = float(getattr(p, "ground_fric", 0.6))
+        g.flags, g.normal[2], g.point[2] = 3, 1.0, float(getattr(p, "ground_z", 0.0))
+        g.margin, g.restitution, g.static_friction, g.dynamic_friction, g.stiffness_scale = (
+            float(getattr(p, "ground_margin", 0.012)), float(getattr(p, "ground_rest", 0.0)), fr, 0.7 * fr, 1.0)
+    lib.session_set_ground(sess, b.by(g))
+
+STEP_RESET, STEP_OVERRIDE_INERTIA, STEP_PAUSE, STEP_DIAG_RESIDUALS = 1, 2, 8, 16
+EXT_STATS_IDS = (2, 5, 9, 12)
+
+
+def step_options(p, frame, dt, reset=False, live=False):
+    """live: the realtime preview (the pause switch applies there only)."""
+    o = b.new(b.StepOptions)
+    o.dt_seconds, o.override_linear_inertia_scale, o.flags = float(dt), 1.0, STEP_RESET if reset else 0
+    if getattr(p, "move_cancel_on", False):
+        o.flags |= STEP_OVERRIDE_INERTIA
+        o.override_linear_inertia_scale = max(0.0, min(1.0, float(getattr(p, "move_cancel", 0.0))))
+    if live and getattr(p, "pause_sim", False):
+        o.flags |= STEP_PAUSE
+    if getattr(p, "collect_stats", False):
+        o.flags |= STEP_DIAG_RESIDUALS
+    o.frame_index, o.sim_time_seconds = max(0, int(frame)), float(frame) * float(dt)
+    if getattr(p, "wind_on", False):
+        o.wind_flags = 1 | 2 * bool(getattr(p, "wind_gust", 0.0) > 0)
+        o.wind_velocity_mps[:] = [float(v) for v in p.wind]
+        o.gust_amplitude_mps, o.gust_freq_hz = float(p.wind_gust), float(getattr(p, "wind_gust_freq", 0.6))
+    return o
+
+BODY_KIND_SHEET = 1  # MIYURA_BODY_KIND_SHEET
+
+def positioned(sess, p):
+    """Output rows whose solved position is written: all of them with bake_loc, else those of cloth sheets. A sheet's bones
+    leave their rest distances, so rotations alone do not show the cloth as it was solved."""
+    return np.arange(sess.no) if getattr(p, "bake_loc", False) else np.flatnonzero(sess.sheet)
+
+def pose_locations(arm, sess, at, loc):
+    """The solved positions of output rows `at` (loc: (..., rows, 3), world lengths, bone axes) as PoseBone.location values."""
+    out = loc[..., at, :] / np.float32(arm_scale(arm))
+    bones = arm.data.bones
+    for k, i in enumerate(at):
+        bone = bones[int(sess.rows[i])]
+        # without "local location" Blender reads the value in the parent's axes, not in the bone's own
+        if sess.sheet[i] and not getattr(bone, "use_local_location", True):
+            rest = np.asarray(bone.matrix_local, F32)[:3, :3]
+            if bone.parent is not None:
+                rest = np.asarray(bone.parent.matrix_local, F32)[:3, :3].T @ rest
+            out[..., k, :] = out[..., k, :] @ rest.T
+    return out
+
+def connected_sheet_bones(arm, sess):
+    """Sheet bones Blender holds to their parent's tail: it ignores their location, so they show the rotation only."""
+    bones = arm.data.bones
+    return sum(bool(getattr(bones[int(i)], "use_connect", False)) for i in sess.rows[sess.sheet])
+
+class Session:
+    def __init__(self, lib, model, p):
+        self.lib, self.model, self.p, self.sess = lib, model, p, b.P()
+        if lib.has("session_create_from_build"):  # the build's extension selection and blocks (bit-identical without them)
+            lib.session_create_from_build(model.ctx, b.by(session_config(p)), None, b.by(self.sess))
+        else:
+            lib.session_create(model.ctx, b.by(session_config(p)), b.by(self.sess))
+        try:
+            set_ground(lib, self.sess, p)
+            self.info = lib.struct("session_query_info", b.SessionInfo, self.sess)
+            n = b.Z(0)
+            lib.session_get_output_bones(self.sess, None, 0, b.by(n), ok=(0, b.ERR_BUFFER_TOO_SMALL))
+            self.out = (b.OutputBone * n.value)()
+            lib.session_get_output_bones(self.sess, self.out, n.value, b.by(n))
+        except Exception:
+            lib.session_destroy(self.sess)
+            raise
+        self.perm = None if model.perm is None else np.asarray(model.perm, np.int64)
+        rows = np.asarray([o.bone for o in self.out], np.int64)
+        self.rows = rows if self.perm is None else self.perm[rows]
+        self.sheet = np.asarray([o.body_kind == BODY_KIND_SHEET for o in self.out], bool)  # output rows of cloth sheets
+        self.nb, self.no = len(model.sk.names), len(self.out)
+        self.pose, self.world = np.empty((self.nb, 4, 4), F32), np.empty((self.nb, 4, 4), F32)
+        self.quat, self.loc = np.empty((self.no, 4), F32), np.empty((self.no, 3), F32)
+
+    def step(self, opts, world=None):
+        w = self.world if world is None else world
+        if self.perm is not None:
+            w = np.ascontiguousarray(w[self.perm])
+        self.lib.session_step_online(self.sess, w.ctypes.data, None, b.by(opts), self.quat.ctypes.data, self.loc.ctypes.data)
+        return self.quat, self.loc
+
+    def warmup(self, steps, world=None):
+        """Immediate warm-up from a pose (default: the last sampled one); no output, no frame advance."""
+        w = self.world if world is None else world
+        if self.perm is not None:
+            w = np.ascontiguousarray(w[self.perm])
+        self.lib.session_warmup(self.sess, w.ctypes.data, None, int(steps))
+
+    def stats(self):
+        """Statistics of the last step: core frame stats plus the extension records ({id: 4 words}) the session has."""
+        if not self.lib.has("session_read_extension_stats"):
+            return None
+        fs = b.new(b.FrameStats)
+        self.lib.session_read_core_stats(self.sess, 0, -1, b.by(fs), b.ct.sizeof(fs))
+        ext = {}
+        for i in EXT_STATS_IDS:
+            rec = b.ExtStats()
+            if self.lib.session_read_extension_stats(self.sess, i, -1, b.by(rec), 16, ok=(b.OK, 9, 19)) == b.OK:
+                ext[i] = list(rec.words)
+        return {"steps": int(fs.total_steps_completed), "saturation": int(fs.saturation_mask), "conflicts": int(fs.conflict_count),
+                "colliders": int(fs.active_colliders), "residual": max(float(v) for v in fs.max_residual),
+                "dropped": float(fs.dt_dropped_total_seconds), "ext": ext}
+
+    def save_state(self):
+        n = b.Z(0)
+        self.lib.session_snapshot_size(self.sess, b.by(n))
+        buf = (b.ct.c_uint8 * n.value)()
+        w = b.Z(0)
+        self.lib.session_snapshot_save(self.sess, buf, n.value, b.by(w))
+        return bytes(buf[: w.value])
+
+    def load_state(self, data):
+        buf = (b.ct.c_uint8 * len(data)).from_buffer_copy(data)
+        self.lib.session_snapshot_load(self.sess, buf, len(data))
+
+    def close(self):
+        if self.sess:
+            self.lib.session_destroy(self.sess)
+            self.sess = None
+
+
+def stats_text(st):
+    """One line of statistics (A2): saturation, conflicts, residual, dropped time, extensions."""
+    if not st:
+        return ""
+    e = st["ext"]
+    parts = [f"步 {st['steps']}", f"饱和 0x{st['saturation']:x}", f"冲突 {st['conflicts']}", f"残差 {st['residual']:.2e}",
+             f"碰撞体 {st['colliders']}"]
+    if st["dropped"] > 0:
+        parts.append(f"丢弃 {st['dropped']:.3f}s")
+    if 2 in e:
+        parts.append(f"X2 {e[2][0]} 连 / {e[2][1]} 拉")
+    if 5 in e:
+        parts.append(f"X5 跳变 {e[5][2]}")
+    if 9 in e:
+        parts.append(f"X9 命中 {e[9][1]}")
+    if 12 in e:
+        parts.append(f"X12 命中 {e[12][0] + e[12][1]}")
+    return " · ".join(parts)
+
+def read_error(e):
+    return f"[{getattr(e, 'code', 0)}] {getattr(e, 'detail', e)}"

@@ -1,48 +1,142 @@
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: GPL-3.0-or-later
-import time,bpy,numpy as np
-from . import bridge as b,sampling as sp
-def run_bake(cb,p,*ex):
- arm,sc,pc,_F,_d=cb.object,cb.scene,time.perf_counter,sp._F,lambda a:a.ctypes.data;z=lambda*s:np.empty(s,_F)
- assert (f1:=int(sc.frame_end))>=(f0:=int(sc.frame_start))
- o0,fs,G=int(sc.frame_current),sc.frame_set,p.bake_grid
- l,c,ss,nb,no,ob,dt,cnt=sp.open_session(sc,arm,p,False,*ex)
- K=np.arange(f0,f1+1) if not G else np.arange(int(np.floor(f0/dt+1e-6)),int(np.ceil(f1/dt-1e-6))+1);nf=len(K);Tt=K*dt if G else K
- try:
-  t=pc();m,w,oq,op=z(nf,nb*16),z(nf,16),z(nf,no*4),(z(nf,no*3) if p.bake_loc else None)
-  fi=np.zeros(nf,b.FRAME_INFO_DTYPE);fi["struct_size"],fi["f"]=40,4|2*p.wind_turb|24*G
-  fi["i"],fi["dt"],fi["ts"],fi["bw"],fi["w"]=K,dt,p.time_scale,p.blend_weight,sp._as(p.wind,_F)
-  ev,gl=0.0,pc()-t;E=sp._ex(p);gb,dy=E.get("grab"),E.get("dyn");GT,GC,DY=[],[],[]
-  with sp.disabled_mesh_modifiers(sc):
-   try:
-    for i in range(nf):
-     t0=pc();T=float(Tt[i]);fs(int(T//1),subframe=T%1);t1=pc();sp.sample_pose_frame(arm,m[i]);sp.read_arm_world(arm,w[i]);gl+=pc()-t1;ev+=t1-t0
-     gb and (GC.append(len(q:=sp.grab(E,arm))),GT.extend(q));dy and DY.append(sp.dyn(E))
-   finally:fs(o0)
-  st,t2,P=b.ns(b.FrameStats),pc(),None if op is None else _d(op);gt=lambda q:(b.Grab*len(q))(*q) if q else None
-  if dy:
-   for i,o in enumerate(np.cumsum([0,*GC]) if gb else range(nf)):
-    l.session_set_dynamic_colliders(ss,*DY[i],None,0);gb and l.session_set_grab_targets(ss,gt(GT[o:o+GC[i]]),GC[i])
-    l.session_step_online(ss,_d(m[i]),_d(w[i]),_d(fi)+i*fi.itemsize,_d(oq[i]),P and _d(op[i]),b.by(st))
-    if i==nf-1:break
-  elif gb:C=np.array(GC,np.uint32);O=np.cumsum([0,*GC[:-1]]).astype(np.uint32);l.session_bake_offline_grab(ss,_d(m),_d(w),_d(fi),nf,gt(GT),len(GT),_d(O),_d(C),_d(oq),P,b.by(st))
-  else:l.session_bake_offline(ss,_d(m),_d(w),_d(fi),nf,_d(oq),P,b.by(st))
-  rg,tw,ad=pc()-t2,pc(),arm.animation_data_create()
-  act,pbs,fl,ol=ad.action if ad.action is not None else bpy.data.actions.new(arm.name+"_miyura"),arm.pose.bones,z(2*nf),ob.tolist();fl[0::2]=Tt;fcs=act.fcurves;mc=set(act.get("miyura_mc",()))
-  ch=[("rotation_quaternion",oq.T,4)]
-  if p.bake_loc:ch+=[("location",op.T,3)]
-  for si,bi in enumerate(ol):
-   pb=pbs[bi];pb.rotation_mode,nm="QUATERNION",pb.name
-   if p.mute_cons:
-    for j,cn in enumerate(pb.constraints):
-     if not cn.mute:cn.mute=True;mc.add(f"{nm}\t{j}")
-   for a,cl,nx in ch:
-    pth=f'pose.bones["{nm}"].{a}'
-    for ax in range(nx):
-     fc=fcs.find(pth,index=ax) or fcs.new(pth,index=ax,action_group=nm);pt=fc.keyframe_points
-     pt.clear();fl[1::2]=cl[si*nx+ax];pt.add(nf);pt.foreach_set("co",fl);G and pt.foreach_set("interpolation",[1]*nf);fc.update()
-  ad.action=act;act["miyura"],act["miyura_loc"],act["miyura_mc"]=[pbs[i].name for i in ol],int(p.bake_loc or act.get("miyura_loc",0)),sorted(mc)
-  em,gm,rm=ev*1e3,(gl+pc()-tw)*1e3,rg*1e3
-  print(f"Miyura [{cnt.built}ch,{no}bx{nf}f] eval={em:.2f}ms glue={gm:.2f}ms rig={rm:.2f}ms max_fk_pos_error={st.err:.6f} substeps={st.sub} resets={st.rst}",flush=True)
-  return {"n_chains":cnt.built,"n_bones":no,"n_frames":nf,"t_blender_ms":em,"t_glue_ms":gm,"t_rig_ms":rm,"max_fk_pos_error":st.err,"stats":st,"counts":cnt}
- finally:l.session_destroy(ss);l.destroy(c)
+"""Offline bake: sample the pose of every frame, let the library step them in one batch, write rotation keys, and location
+keys for cloth sheet bones (with bake_loc for every bone)."""
+import time
+
+import bpy
+import numpy as np
+
+from . import bridge as b, sampling as sp
+
+pc = time.perf_counter
+
+
+def fcurve_bag(arm, act):
+    """F-curve collection to write into: the bound slot's channelbag on Blender 4.4+ layered actions, else the legacy list."""
+    ad = arm.animation_data_create()
+    ad.action = act
+    if hasattr(act, "slots"):
+        slot = getattr(ad, "action_slot", None) or (act.slots[0] if len(act.slots) else act.slots.new("OBJECT", arm.name))
+        ad.action_slot = slot
+        layer = act.layers[0] if len(act.layers) else act.layers.new("Layer")
+        strip = layer.strips[0] if len(layer.strips) else layer.strips.new(type="KEYFRAME")
+        return strip.channelbag(slot, ensure=True).fcurves
+    return act.fcurves
+
+
+def frame_options(p, frames, dt):
+    """One StepOptions per frame: dt, frame index, RESET_STATE on the first frame and on every cut frame."""
+    cuts, opts = sp.cut_frames(p), (b.StepOptions * len(frames))()
+    for i, f in enumerate(frames):
+        o = sp.step_options(p, f, dt, reset=(i == 0 or int(f) in cuts))
+        b.ct.memmove(b.by(opts[i]), b.by(o), b.ct.sizeof(b.StepOptions))
+    return opts
+
+
+# TODO: the glue of a 2000-frame bake stays under 50 ms only up to about 35 output bones. Writing the keys
+# costs about 1.3 ms per bone (four curves of 2000 keys through keyframe_points.add / foreach_set / update): 18 bones
+# about 20 ms, 187 bones 250 ms, 1214 bones 1.8 s.
+def write_keys(arm, rows, frames, quat, at, loc, sheet, p):
+    """at: the output rows that get location keys, loc their values (frames, len(at), 3); sheet: which rows are cloth."""
+    nf, ad = len(frames), arm.animation_data_create()
+    act = ad.action if ad.action is not None else bpy.data.actions.new(arm.name + "_miyura")
+    fcs, pbs, layered = fcurve_bag(arm, act), arm.pose.bones, hasattr(act, "slots")
+    muted = set(act.get("miyura_mc", ()))
+    # bones the previous bake wrote and this one does not (a chain removed since): their curves would stay in the action and
+    # be read back as the original animation; take them out and give their constraints back
+    names = [pbs[int(i)].name for i in rows]
+    gone = set(act.get("miyura", ())) - set(names)
+    # bones that had a sheet's position curves and get none now (removed, or a chain this time): back to their rest distance
+    unplaced = set(act.get("miyura_sheet", ())) - {names[int(k)] for k in at}
+    wanted = {f'pose.bones["{n}"].rotation_quaternion' for n in gone}
+    wanted |= {f'pose.bones["{n}"].location' for n in (gone & sp.located_bones(act)) | unplaced}
+    for fc in [f for f in fcs if f.data_path in wanted]:
+        fcs.remove(fc)
+    for n in unplaced:
+        pb = pbs.get(n)
+        if pb is not None:
+            pb.location = (0.0, 0.0, 0.0)
+    if gone:
+        for item in [m for m in muted if m.partition("\t")[0] in gone]:
+            bone, _, j = item.partition("\t")
+            pb = pbs.get(bone)
+            if pb is not None and int(j) < len(pb.constraints):
+                pb.constraints[int(j)].mute = False
+            muted.discard(item)
+    co = np.empty(2 * nf, np.float32)
+    co[0::2] = frames
+    column = {int(k): j for j, k in enumerate(at)}
+    for k, bi in enumerate(rows):
+        chans = [("rotation_quaternion", quat[:, k], 4)] + ([("location", loc[:, column[k]], 3)] if k in column else [])
+        pb = pbs[int(bi)]
+        pb.rotation_mode = "QUATERNION"
+        if p.mute_cons:
+            for j, cn in enumerate(pb.constraints):
+                if not cn.mute:
+                    cn.mute = True
+                    muted.add(f"{pb.name}\t{j}")
+        for prop, data, width in chans:
+            path = f'pose.bones["{pb.name}"].{prop}'
+            for ax in range(width):
+                fc = fcs.find(path, index=ax) or (fcs.new(path, index=ax) if layered else fcs.new(path, index=ax, action_group=pb.name))
+                fc.keyframe_points.clear()
+                co[1::2] = data[:, ax]
+                fc.keyframe_points.add(nf)
+                fc.keyframe_points.foreach_set("co", co)
+                fc.keyframe_points.foreach_set("interpolation", [1] * nf)
+                fc.update()
+    act["miyura"] = names
+    act["miyura_loc"] = int(bool(p.bake_loc or act.get("miyura_loc", 0)))
+    cloth = [n for n, s in zip(names, sheet) if s]
+    if cloth:
+        act["miyura_sheet"] = cloth
+    else:
+        act.pop("miyura_sheet", None)
+    act["miyura_mc"] = sorted(muted)
+    return act
+
+
+def run_bake(cb, p):
+    arm, sc = cb.object, cb.scene
+    f0, f1 = int(sc.frame_start), int(sc.frame_end)
+    assert f1 >= f0, "frame_end < frame_start"
+    frames = list(range(f0, f1 + 1))
+    nf, dt, cur = len(frames), 1.0 / max(1.0, sc.render.fps / (sc.render.fps_base or 1.0)), int(sc.frame_current)
+    lib = b.load_lib(p.dll_path)
+    t0 = pc()
+    model = sp.make_model(lib, arm, p)
+    try:
+        sess = sp.Session(lib, model, p)
+        try:
+            worlds = np.empty((nf, sess.nb, 4, 4), np.float32)
+            t1 = pc()
+            with sp.disabled_mesh_modifiers(sc), sp.unbaked(arm):
+                try:
+                    for i, f in enumerate(frames):
+                        sc.frame_set(f)
+                        sp.sample_pose(arm, sess.pose, sp.world_matrix(arm), worlds[i])
+                finally:
+                    sc.frame_set(cur)
+            t2 = pc()
+            quat, loc = np.empty((nf, sess.no, 4), np.float32), np.empty((nf, sess.no, 3), np.float32)
+            wl = worlds if sess.perm is None else np.ascontiguousarray(worlds[:, sess.perm])
+            lib.session_bake_offline(sess.sess, wl.ctypes.data, None, frame_options(p, frames, dt), nf, quat.ctypes.data, loc.ctypes.data)
+            stats = sess.stats() if getattr(p, "collect_stats", False) else None  # the last baked frame (A2)
+            at = sp.positioned(sess, p)
+            positions = sp.pose_locations(arm, sess, at, loc)
+            t3 = pc()
+            write_keys(arm, sess.rows, frames, quat, at, positions, sess.sheet, p)
+            t4 = pc()
+            n = model.counts
+            print(f"Miyura [{n.chain_count}ch+{n.sheet_count}sheet, {sess.no}bx{nf}f] eval={1e3*(t2-t1):.1f}ms rig={1e3*(t3-t2):.1f}ms "
+                  f"write={1e3*(t4-t3):.1f}ms setup={1e3*(t1-t0):.1f}ms", flush=True)
+            if stats:
+                print("Miyura stats (last frame): " + sp.stats_text(stats), flush=True)
+            return {"n_chains": n.chain_count, "n_sheets": n.sheet_count, "n_bones": sess.no, "n_frames": nf,
+                    "n_connected": sp.connected_sheet_bones(arm, sess),
+                    "t_blender_ms": 1e3 * (t2 - t1), "t_rig_ms": 1e3 * (t3 - t2), "t_write_ms": 1e3 * (t4 - t3), "stats": stats}
+        finally:
+            sess.close()
+    finally:
+        model.close()

@@ -8,7 +8,7 @@
 
 #include "core/myr_ext.h"
 #include "core/myr_ext_points.h"
-#include "core/myr_instance.h"
+#include "state/myr_instance.h"
 #include "myr_r3_common.h"
 #include "miyura/miyura.h"
 #include "miyura/miyura_field_codes.h"

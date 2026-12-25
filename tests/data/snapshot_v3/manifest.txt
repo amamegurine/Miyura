@@ -1,0 +1,4 @@
+# v3 snapshot bytes for a fixed FAST state (tests/myr_test_r1_snapshot.cpp, AllKinds, 45 frames).
+# Produced by the MSVC build with --emit; every build (MSVC, clang-cl) must write the same bytes.
+# Format: <scenario> <bytes> <sha256 of the whole snapshot>
+all_kinds_fast_f45 3192 4c9419d274b5a436d5c9a5eeccbf051b585c3b5d68fb0f9e24dab3dd0b562a63

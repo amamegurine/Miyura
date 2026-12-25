@@ -6,8 +6,9 @@
 #include "IDetailCustomization.h"
 
 /**
- * UMiyuraRigAsset 的 Details 定制：按 miyura_rig 参数元数据动态生成 basic（默认展开）与 advanced（折叠）两层分组，
- * 不手写参数清单。行的值写入资产的 ParamOverrides。
+ * Details customization of UMiyuraRigAsset: shows why the presets were rejected (for example a schema v1 document) and offers
+ * a one-click reset to the plugin's shipped schema v2 texts. The rig library has no parameter metadata API, so presets stay
+ * plain JSON text and the fabric tier is the only preset knob the asset exposes.
  */
 class FMiyuraRigAssetDetails : public IDetailCustomization
 {

@@ -1,516 +1,1461 @@
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: GPL-3.0-or-later
-import json,re,bpy
-from . import assets,bake,bridge as b,diag,preview as pv,sampling as sp
-_P,_bt,_bu,Z=bpy.props,bpy.types,bpy.utils,json.loads(b.rd(f"{b._K}/presets/ui_zh.json"))
-_I,_F,_B,_S,_E=(getattr(_P,x+"Property") for x in "Int Float Bool String Enum".split())
-_T={"b":_B,"i":_I,"f":_F,"s":_S,"v":lambda**k:_P.FloatVectorProperty(size=3,**k)}
-_y,_gm,_pd,_ll,_t,_IT,_K,_SC,_PG=b.by,b.get_param_meta,b.pid,b.load_lib,b._T,[None,[]],lambda m:int if m.t in (1,2) else float,_bt.Scene,_bt.PropertyGroup
-_cc,_cf,_U,_vp=(_t[x] for x in "cfup")
-_qb=lambda l,c,i,f:b.qbuf(l.get_preset_text,_cc,c,i,f)
-_VER=(m.group(1) if (m:=re.search(r'^version\s*=\s*"([^"]+)"',b.rd(f"{b._K}/blender_manifest.toml").decode(),re.M)) else "")
-def _with(p,fn,w=None):
- l=_ll(p.dll_path);c,d=_vp(),sp.pbytes(p);l.create(_y(c))
- try:l.load_presets(c,d,len(d));n=b.u32(16,0,0,0);l.query_counts(c,n);ns=[_qb(l,c,i,1) for i in range(n[3])];return fn(l,c,ns.index(w) if w in ns else 0,ns)
- finally:l.destroy(c)
-def _items(p,_=None):
- if p is None:return _IT[1]
- if _IT[0]!=(k:=(p.presets_json,p.dll_path)):_IT[:]=k,_with(p,lambda l,c,i,ns:[(n,_qb(l,c,j,3),_qb(l,c,j,2)) for j,n in enumerate(ns)])
- return _IT[1]
-def _gp(l,c,i,nm):
- o,n,f,e=(_cf*4)(),_U(),_U(),nm.encode();l.get_preset_param(c,i,e,len(e),_y(o),4,_y(n),_y(f));return o[0],f.value
-def _load(p):
- t=p.template
- def f(l,c,i,_):
-  for m,nm,*_ in _gm(l):
-   if not m.f&16 and not (g:=_gp(l,c,i,nm))[1]&4:setattr(p,_pd(nm),_K(m)(g[0]))
-  p.synced=t
- _with(p,f,t)
-def _apply(p):
- def f(l,c,i,_):
-  for t in (0,1):
-   for m,nm,_,_,lb in _gm(l):
-    if not m.f&16 and not (v:=_gp(l,c,i,nm))[1]&4 and (cv:=_cf(getattr(p,_pd(nm)))).value!=v[0]:
-     try:l.set_preset_param(c,i,e:=nm.encode(),len(e),_y(cv),1)
-     except b.RigError as x:
-      if t:raise ValueError(f"{lb}: {x}")
-  p.presets_json=b.qbuf(l.export_presets,_cc,c)
- _with(p,f,p.template)
-_bz=[0]
-def _arm(cb):
- o=getattr(cb,"object",None)
- if not o:return None
- if o.type=="ARMATURE":return o
- for m in getattr(o,"modifiers",()) or ():
-  if getattr(m,"type","")=="ARMATURE" and (t:=getattr(m,"object",None)) and getattr(t,"type","")=="ARMATURE":return t
- if (p:=getattr(o,"parent",None)) and getattr(p,"type","")=="ARMATURE":return p
- for c in getattr(o,"children",()) or ():
-  if getattr(c,"type","")=="ARMATURE":return c
- return None
-_acx=lambda ctx,arm:ctx if getattr(ctx,"object",None) is arm else type("_C",(),{"scene":ctx.scene,"object":arm,"selected_pose_bones":getattr(ctx,"selected_pose_bones",())})()
-def _baked_ac(arm):
- ad=getattr(arm,"animation_data",None);ac=None if ad is None else ad.action
- return (ac,list(ac.get("miyura",()))) if ac is not None and ac.get("miyura") else (None,[])
-def _clear_bake(arm):
- ac,bns=_baked_ac(arm)
- if not bns:return 0,0
- ks=("rotation_quaternion","location") if ac.get("miyura_loc") else ("rotation_quaternion",)
- wt={f'pose.bones["{nm}"].{k}' for nm in bns for k in ks};nf=0
- for fcs in pv.fc_bags(arm,ac):
-  for fc in [x for x in list(fcs) if x.data_path in wt]:fcs.remove(fc);nf+=1
- pb=arm.pose.bones;ix={x.name:i for i,x in enumerate(pb)};ids=[ix[n] for n in bns if n in ix]
- if ids:
-  pq=pv._z(len(pb)*4);pb.foreach_get("rotation_quaternion",pq);q=pq.reshape(-1,4);q[ids]=(1.0,0.0,0.0,0.0);pb.foreach_set("rotation_quaternion",pq)
- if ac.get("miyura_loc"):
-  for i in ids:
-   if hasattr(pb[i],"location"):pb[i].location=(0.0,0.0,0.0)
- for it in ac.get("miyura_mc",()):
-  if "\t" in it:
-   nm,js=it.rsplit("\t",1);j=int(js)
-   if (bi:=ix.get(nm)) is not None and j<len(pb[bi].constraints):pb[bi].constraints[j].mute=False
- for k in ("miyura","miyura_loc","miyura_mc"):
-  if k in ac:del ac[k]
- if f:=getattr(arm,"update_tag",None):f(refresh={"DATA","TIME"})
- return len(bns),nf
-def _tog(g,_=None):
- if _bz[0]:return
- for r in filter(None,g.roots.split("\n")):
-  if g.enabled:sp.OV["rem"].discard(r[1:]);r[0]=="+" and sp.OV["add"].add(r[1:])
-  else:sp.OV["rem"].add(r[1:]);sp.OV["add"].discard(r[1:])
- if pv.is_active():pv._S["rebuild_needed"],pv._S["err"]=True,"Rebuild needed"
-_HL={"h":None,"arm":"","rev":0,"gk":None,"gb":[],"g":0,"sh":None,"sp":None,"pl":0}
-_PC={}
-def _redraw():
- try:
-  wm=getattr(getattr(bpy,"context",None),"window_manager",None)
-  for w in getattr(wm,"windows",()) or ():
-   for a in getattr(getattr(w,"screen",None),"areas",()) or ():
-    if getattr(a,"type","")=="VIEW_3D":a.tag_redraw()
- except Exception:pass
-def _grp_bones(p):
- bs=[]
- for ch in p.chains:
-  if ch.grp==p.grp_idx:bs.append([x for x in ch.bones.split("\n") if x] or ([ch.root] if ch.root else []))
- return bs
-def _draw_hl():
- try:
-  ctx=bpy.context
-  if getattr(getattr(ctx,"screen",None),"is_animation_playing",False):return
-  sc=getattr(ctx,"scene",None);p=getattr(sc,"miyura",None)
-  if not p or not getattr(p,"hl_grp",False) or not (0<=p.grp_idx<len(p.groups)):return
-  arm=_arm(ctx) or (bpy.data.objects.get(_HL["arm"]) if _HL["arm"] else None)
-  if not arm or getattr(arm,"type","")!="ARMATURE" or not getattr(arm,"pose",None):return
-  import gpu;from gpu_extras.batch import batch_for_shader
-  gk=(p.grp_idx,len(p.chains),_HL["rev"])
-  if _HL["gk"]!=gk:_HL["gk"],_HL["gb"]=gk,_grp_bones(p)
-  mw,pb=arm.matrix_world,arm.pose.bones;ln,pt=[],[]
-  for bns in _HL["gb"]:
-   for k,nm in enumerate(bns):
-    if (o:=pb.get(nm)) is None:continue
-    h,t=mw@o.head,mw@o.tail;ln.extend((tuple(h),tuple(t)))
-    if k==0:pt.append(tuple(h))
-  if not ln:return
-  if _HL["g"]!=id(gpu):
-   try:_HL["sh"],_HL["pl"]=gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR"),1
-   except Exception:_HL["sh"],_HL["pl"]=gpu.shader.from_builtin("UNIFORM_COLOR"),0
-   _HL["sp"],_HL["g"]=gpu.shader.from_builtin("UNIFORM_COLOR"),id(gpu)
-  sh,sp2=_HL["sh"],_HL["sp"]
-  gpu.state.blend_set("ALPHA");gpu.state.depth_test_set("NONE");sh.bind()
-  if _HL["pl"]:vp=gpu.state.viewport_get();sh.uniform_float("viewportSize",(vp[2],vp[3]));sh.uniform_float("lineWidth",4.0)
-  else:gpu.state.line_width_set(4.0)
-  sh.uniform_float("color",(1.0,0.55,0.05,0.95));batch_for_shader(sh,"LINES",{"pos":ln}).draw(sh)
-  if pt:
-   sp2.bind();gpu.state.point_size_set(10.0)
-   sp2.uniform_float("color",(1.0,0.92,0.18,1.0));batch_for_shader(sp2,"POINTS",{"pos":pt}).draw(sp2)
-  gpu.state.line_width_set(1.0);gpu.state.point_size_set(1.0);gpu.state.depth_test_set("LESS_EQUAL");gpu.state.blend_set("NONE")
- except Exception:pass
-def _hl_on():
- if _HL["h"] is None and (sv:=getattr(_bt,"SpaceView3D",None)) is not None:_HL["h"]=sv.draw_handler_add(_draw_hl,(),"WINDOW","POST_VIEW")
-def _hl_off():
- if _HL["h"] is not None and (sv:=getattr(_bt,"SpaceView3D",None)) is not None:
-  try:sv.draw_handler_remove(_HL["h"],"WINDOW")
-  except Exception:pass
- _HL["h"]=None
-def _sel_grp(ctx,arm,p):
- if not (0<=p.grp_idx<len(p.groups)):raise ValueError(Z["t"]["nogrp"])
- want=[nm for bns in _grp_bones(p) for nm in bns];ws=set(want)
- if not ws:raise ValueError(Z["t"]["nochain"])
- vl=getattr(ctx,"view_layer",None)
- if vl and getattr(vl,"objects",None) is not None and getattr(vl.objects,"active",None) is not arm:
-  try:
-   ops=getattr(getattr(bpy,"ops",None),"object",None)
-   if ops and getattr(ctx,"mode","OBJECT")!="OBJECT":ops.mode_set(mode="OBJECT")
-   for o in getattr(ctx.scene,"objects",()):
-    if hasattr(o,"select_set"):o.select_set(o is arm)
-   vl.objects.active=arm
-  except Exception:pass
- try:
-  ops=getattr(getattr(bpy,"ops",None),"object",None)
-  if ops and getattr(arm,"mode","")!="POSE":ops.mode_set(mode="POSE")
- except Exception:pass
- cnt=0;first=None
- for bn in getattr(getattr(arm,"data",None),"bones",()):
-  hit=bn.name in ws
-  if hasattr(bn,"select"):bn.select=hit
-  if hasattr(bn,"select_head"):bn.select_head=hit
-  if hasattr(bn,"select_tail"):bn.select_tail=hit
-  if hit:
-   cnt+=1
-   if first is None:first=bn
- if first is not None and hasattr(arm.data.bones,"active"):
-  try:arm.data.bones.active=first
-  except Exception:pass
- if (pb:=getattr(getattr(arm,"pose",None),"bones",None)) is not None:
-  c2=0
-  for po in pb:
-   hit=po.name in ws
-   if hasattr(po,"select"):po.select=hit
-   c2+=hit
-  cnt=cnt or c2
- _HL["arm"]=arm.name;_redraw()
- return p.groups[p.grp_idx].name,cnt
-def _sel(p,_=None):
- if not _bz[0] and 0<=p.grp_idx<len(p.groups) and (k:=p.groups[p.grp_idx].pid) and k!=p.template and k in {i[0] for i in _items(p)}:p.template=k
- _redraw()
-def _adv(p,k=None,v=None):
- tx=bpy.data.texts;t=tx.get(p.adv_txt) or tx.new("miyura_adv");p.adv_txt=t.name
- if k:d=json.loads(t.as_string().strip() or "{}");d[k]=v;t.clear();t.write(json.dumps(d,ensure_ascii=False,indent=1))
- return t
-def _sug(arm,p,k):
- l=_ll(p.dll_path);c,nms,mc,cs,_=sp.build_pipeline(l,arm,p)
- try:
-  rt=[nms[f.root] for f in cs]
-  if k=="x2_sug":o=b.X2Opts(16,1,0.5,1.2);return "x2",[[rt[x.a],rt[x.b],x.fd,x.pc,round(x.st,4),round(x.ms,4)] for x in b.qbuf(l.suggest_x2_links,b.X2Link,c,_y(o))]
-  return "ref",{rt[i]:nms[v] for i,v in enumerate(b.qbuf(l.suggest_chain_reference_bones,_t["i"],c)) if v>=0}
- finally:l.destroy(c)
-def _ainfo(arm,p):
- l=_ll(p.dll_path);c,*_=assets.load(l,arm,p)
- try:i=assets.info(l,c);return i,_X["ainfo"].format(rd_mm=i["rd"]*1e3,nkeep=_X["nkeep"]*bool(i["f"]&8),**i)
- finally:l.destroy(c)
-class MiyuraChainItem(_PG):
- root:_S();preset:_S();source:_S();skip:_S();nodes:_I();manual:_B();col_on:_B(default=True);grp:_I();bones:_S()
-class MiyuraGroupItem(_PG):
- name:_S();preset:_S();pid:_S();rule:_S();key:_S();roots:_S();count:_I();bad:_I()
- enabled:_B(name=Z["gtog"],default=True,update=_tog)
-def _mk(t,d,n,it=(),u=None,k=""):
- kw={"update":u} if u else {};kw["description"]=Z["tips"].get(k,"")
- if t not in "em" and isinstance(it,dict):kw.update(it)
- return _E(name=n,items=_items,update=lambda s,_:_load(s)) if t=="t" else _E(name=n,default=set(d) if t=="m" else d,items=[(a,b,"") for a,b in it],**({"options":{"ENUM_FLAG"}} if t=="m" else {}),**kw) if t in "em" else _T[t](name=n,default=d,**kw)
-Z["props"]["dll_path"][1]=b.default_dll_path()
-_D={k:_mk(*v,u=(lambda s,_:_redraw()) if k=="hl_grp" else None,k=k) for k,v in Z["props"].items()};_D["chains"]=_P.CollectionProperty(type=MiyuraChainItem);_D["groups"]=_P.CollectionProperty(type=MiyuraGroupItem)
-_D["grp_idx"]=_I(name=Z["gidx"],update=lambda s,_:_sel(s))
-for m,nm,u,_,lb in _gm():
- f,c=m.f,_K(m);T=_I if c is int else _F;kw={"min":-1.0 if f&8 and c is float else c(m.mn)} if f&9 else {}
- if f&2:kw["max"]=c(m.mx)
- if c is float:kw["precision"]=5
- if s:=Z["slider"].get(nm):kw.update(soft_min=s[0],soft_max=s[1],step=max(1,round(s[2]*100)))
- _D[_pd(nm)]=T(name=lb,description=Z["tip_p"].get(nm) or re.sub(r"（[SX]\d[^）]*）","",u),default=c(m.df),**kw)
-class MiyuraProps(_PG):__annotations__=_D
-def _refresh(ctx,arm=None):
- p=ctx.scene.miyura;ar=arm or _arm(ctx);c,nms,mc,cs,nc=sp.build_pipeline(l:=_ll(p.dll_path),ar,p)
- try:
-  off={g.key:tuple(getattr(g,k) for k in "name preset pid rule roots count".split()) for g in p.groups if not g.enabled};_bz[0]=1
-  p.chains.clear();p.groups.clear();ks={}
-  emp_c=0
-  for idx_c,ci in enumerate(cs):
-   ri,pl=ci.rule,ci.preset;rl=b.qbuf(l.get_rule_text,_cc,c,ri,1,0) if ri>=0 else "";pid=_qb(l,c,pl,1) if pl>=0 else ""
-   if (k:=(rl+":"+pid) if rl else "~"+pid) not in ks:
-    g=p.groups.add();ks[k]=len(p.groups)-1;g.key,g.rule,g.pid,g.preset,g.name=k,rl,pid,_qb(l,c,pl,3) if pl>=0 else "-",Z["rules"].get(rl,rl) if rl else Z["t"]["norule_g"]
-   g=p.groups[ks[k]];r=p.chains.add();r.root,r.nodes,r.manual,r.col_on,r.source,r.skip,r.preset,r.grp=nms[ci.root],ci.nodes,bool(ci.flags&1),not bool(ci.flags&8),Z["src"][ci.src],Z["skip"][ci.skip],g.preset,ks[k]
-   if ci.skip==0:si=b.ns(b.SelInfo);l.get_selection_info(c,idx_c,_y(si));emp_c+=int(si.emp!=0)
-   r.bones="\n".join(nms[i] for i in b.qbuf(l.get_chain_bones,_U,c,idx_c))
-   g.count+=1;g.bad+=bool(ci.skip);g.roots+=("+" if r.manual else "-")+r.root+"\n"
-  for k,(n,pr,pid,rl,rt,ct) in off.items():
-   if k not in ks:g=p.groups.add();g.key,g.name,g.preset,g.pid,g.rule,g.roots,g.count,g.enabled=k,n,pr,pid,rl,rt,ct,False
-  pi=b.ns(b.PhysRigInfo);l.get_physics_rig_info(c,_y(pi));rb=pi.nb
-  (rb>0)!=(p.s_rb>0) and setattr(p,"show_col",rb==0)
-  p.s_built,p.s_skip,p.s_ov,p.s_hv,p.s_col,p.s_rb,p.s_empty_col=mc.built,mc.skip,mc.ov,mc.hv,nc,rb,emp_c
-  p.grp_idx=max(0,min(p.grp_idx,len(p.groups)-1));p.report=Z["report"].format(mc.built,mc.skip,nc,mc.ov,mc.hv)
-  _HL["arm"],_HL["rev"]=ar.name if ar else "",_HL["rev"]+1
- finally:_bz[0]=0;l.destroy(c);_redraw()
-class MIYURA_OT_act(_bt.Operator):
- bl_idname,bl_label="miyura.act","Miyura"
- act:_S();idx:_I(default=-1)
- @classmethod
- def description(cls,ctx,pr):return Z["tip"].get(pr.act,"")
- def execute(self,ctx):
-  try:
-   p,a,pa,ov,arm=ctx.scene.miyura,self.act,pv.is_active,sp.OV,_arm(ctx)
-   acx=_acx(ctx,arm) if arm else ctx;rf=lambda:_refresh(acx,arm);cs,M,rp=p.chains,Z["msg"],lambda m,*a:self.report({"INFO"},M[m].format(*a))
-   if a in ("analyze","preview","bake","clear_bake","add","rem_sel","regroup","set_preset","sel_grp","grp_col","tog_col","exp_asset","asset_on","x4_add","diag","x2_sug","ref_sug") and not arm and not (a=="preview" and pa()):raise ValueError(Z["t"]["noarm"])
-   if a=="analyze":
-    p.synced!=p.template and _load(p);rf();_sel(p);rp("analyze",len(cs),len(p.groups),p.s_col)
-   elif a=="sel_grp":
-    gn,cnt=_sel_grp(ctx,arm,p);rp("sel_grp",gn,cnt)
-   elif a in ("apply","restore","load"):
-    if r:=a=="restore":p.presets_json=""
-    _load(p) if r or a=="load" or p.synced!=p.template else _apply(p)
-    if pa() and not pv.update_params(p):self.report({"WARNING"},Z["rebuild"])
-    p.report and arm and rf();rp(a,*(() if r else (next((i[1] for i in _items(p) if i[0]==p.template),p.template),)))
-   elif a=="set_preset":
-    if not (0<=p.grp_idx<len(p.groups)):raise ValueError(Z["t"]["nogrp"])
-    g=p.groups[p.grp_idx];rs=[r[1:] for r in filter(None,g.roots.split("\n"))];tg=p.template
-    for r in rs:ov.setdefault("pre",{})[r]=tg
-    if pa() and not pv.apply_preset_switch(rs,tg,p):self.report({"WARNING"},Z["rebuild"])
-    gn,gr=g.name,g.rule;rf()
-    nk=(gr+":"+tg) if gr else "~"+tg
-    for k in (nk,"~"+tg):
-     if (fi:=next((i for i,x in enumerate(p.groups) if x.key==k),-1))>=0:p.grp_idx=fi;break
-    rp(a,gn,len(rs),next((i[1] for i in _items(p) if i[0]==tg),tg))
-   elif a in ("add","rem","rem_sel","regroup"):
-    s=[x.name for x in getattr(ctx,"selected_pose_bones",()) or ()]
-    if a!="rem" and not s:raise ValueError(Z["t"]["nosel"])
-    if a=="regroup":
-     if not (0<=p.grp_idx<len(p.groups) and (g:=p.groups[p.grp_idx]).rule):raise ValueError(Z["t"]["norule"])
-     for nm in s:ov["add"].add(nm);ov["rem"].discard(nm);ov["grp"][nm]=g.rule;ov.get("pre",{}).pop(nm,None)
-     if pa():pv._S["rebuild_needed"],pv._S["err"]=True,"Rebuild needed"
-     rf();rp(a,len(s),g.name)
-    else:
-     (k,o),ts=(("add","rem"),s) if a=="add" else (("rem","add"),[cs[i].root] if 0<=(i:=self.idx if self.idx>=0 else p.chain_idx)<len(cs) and a=="rem" else s)
-     for nm in ts:ov[k].add(nm);ov[o].discard(nm)
-     if pa():pv._S["rebuild_needed"],pv._S["err"]=True,"Rebuild needed"
-     rf();rp(a,len(ts))
-   elif a=="rebind":
-    rt,tr=cs[p.chain_idx].root,p.target_rule.strip();ov["grp"].pop(rt,None);ov.get("pre",{}).pop(rt,None)
-    if tr:ov["grp"][rt]=tr
-    if pa():pv._S["rebuild_needed"],pv._S["err"]=True,"Rebuild needed"
-    rf();rp(a)
-   elif a=="preview":
-    if pa():pv.stop_preview();rp("preview_off")
-    else:rp("preview_on",pv.start_preview(acx,p).built)
-   elif a=="reset":
-    pv.request_reset() if pa() else 0;rp("reset" if pa() else "reset_off")
-   elif a=="fix_sync":
-    ctx.scene.sync_mode="NONE";rp(a)
-   elif a=="bake":
-    pa() and pv.stop_preview()
-    r=bake.run_bake(acx,p);self.report({"INFO"},M[a].format(r["n_bones"],r["n_frames"])+(M["bake_warn"].format(r["max_fk_pos_error"]) if r["max_fk_pos_error"]>0.02 and not p.bake_loc else ""))
-   elif a=="clear_bake":
-    pa() and pv.stop_preview()
-    nb,nf=_clear_bake(arm);rp("clear_bake",nb,nf) if nb else rp("no_bake")
-   elif a=="clear_col":
-    p.mesh_fit=False;p.col_bones="";p.ground_plane=False
-    if p.s_rb>0 or sp.DETECT==1:p.pmx_skip_static=True
-    if sp.DETECT==2:p.vrm_skip_colliders=True
-    if pa():pv._S["rebuild_needed"],pv._S["err"]=True,"Rebuild needed"
-    arm and rf();rp("clear_col")
-   elif a=="grp_col":
-    if not (0<=p.grp_idx<len(p.groups)):raise ValueError(Z["t"]["nogrp"])
-    g=p.groups[p.grp_idx];rs=[r[1:] for r in filter(None,g.roots.split("\n"))];nc=ov.setdefault("nocol",set())
-    if not rs:raise ValueError(Z["t"]["nochain"])
-    off=any(r not in nc for r in rs)
-    for r in rs:(nc.add if off else nc.discard)(r)
-    if pa():pv._S["rebuild_needed"],pv._S["err"]=True,"Rebuild needed"
-    rf();rp("grp_col_off" if off else "grp_col_on",g.name,len(rs))
-   elif a=="tog_col":
-    i=self.idx if self.idx>=0 else p.chain_idx
-    if not (0<=i<len(cs)):raise ValueError(Z["t"]["nochain"])
-    rt=cs[i].root;nc=ov.setdefault("nocol",set());off=rt not in nc
-    (nc.add if off else nc.discard)(rt)
-    if pa():pv._S["rebuild_needed"],pv._S["err"]=True,"Rebuild needed"
-    rf();rp("tog_col_off" if off else "tog_col_on",rt)
-   elif a=="exp_asset":rp(a,assets.export(acx,p,p.exp_path,p.exp_hex,not p.exp_nosrc),p.exp_path)
-   elif a=="asset_on":
-    if not p.asset_path.strip():raise ValueError(_X["nopath"])
-    pa() and pv.stop_preview();p.asset_on=True
-    try:i,p.asset_info=_ainfo(arm,p)
-    except Exception:p.asset_on=False;raise
-    rp(a,i["ch"],i["cb"])
-   elif a=="asset_off":pa() and pv.stop_preview();p.asset_on=False;p.asset_info="";rp(a)
-   elif a=="x4_add":
-    s=[x.name for x in getattr(ctx,"selected_pose_bones",()) or ()]
-    if not s:raise ValueError(_X["nosel"])
-    for nm in s:o=bpy.data.objects.new("SX4_"+nm,None);ctx.scene.collection.objects.link(o);o.parent,o.parent_type,o.parent_bone,o.empty_display_type,o.empty_display_size,o.location=arm,"BONE",nm,"SPHERE",0.05,(0,-arm.data.bones[nm].length/2,0);o["miyura_x4"],o["miyura_ra"]=2,0.05
-    rp(a,len(s))
-   elif a=="diag":L=diag.run_details(acx,p);p.diag_txt="\n".join(L);print("Miyura diag\n"+p.diag_txt,flush=True);rp(a,len(L))
-   elif a=="warm":
-    if not pv.warmup(n:=max(1,p.warmup)):raise ValueError(_X["nopv"])
-    rp(a,n)
-   elif a in ("x2_sug","ref_sug"):k,v=_sug(arm,p,a);_adv(p,k,v);rp(a,len(v))
-   elif a=="adv_new":rp(a,_adv(p).name)
-   return {"FINISHED"}
-  except Exception as e:
-   if isinstance(e,b.RigError) and (e.status==17 or e.code in (416,210)):self.report({"INFO"},Z["msg"]["nochain"]);return {"CANCELLED"}  # 0 条链（静态 / 道具模型）：状态栏友好提示，不弹错误
-   self.report({"ERROR"},Z["err"].get(str(getattr(e,"code",0)),str(e) or e.__class__.__name__) if isinstance(e,b.RigError) else str(e) or e.__class__.__name__);return {"CANCELLED"}
+"""Properties, RIG group list, Schema v2 / Core preset editor, viewport highlight, operators and the sidebar panel."""
+import json
+import bpy
+from bpy import props as P
+from . import assets, bake, bridge as b, decl, diag, legacy, preview as pv, sampling as sp, tiers
 
-# ---- 面板布局（只做排版，不含数学）----
-_X=Z["t"]
-def _o(l,a,t="",ic="NONE",i=-1,**kw):
- o=l.operator("miyura.act",text=t or Z["btn"][a],icon=ic,**kw);o.act,o.idx=a,i;return o
-def _ln(l,t,ic="NONE"):
- for k,s in enumerate(t.split("\n")):l.label(text=s,icon=ic if not k else "BLANK1")
-def _fold(l,p,k,t):
- o=getattr(p,k);r=l.row();r.alignment="LEFT";r.prop(p,k,text=t,icon="TRIA_DOWN" if o else "TRIA_RIGHT",emboss=False);return o
-def _lk(l,p):
- if not p.asset_on:return l
- w=l.box();w.alert=True;_ln(w,_X["lock"],"LOCKED");c=l.column();c.enabled=False;return c
-def _split(l):
- c=l.column();c.use_property_split,c.use_property_decorate=True,False;return c
-def _meta(l,p):
- try:return _gm(p.dll_path)
- except Exception as e:_ln(l,_X["nodll"].format(e),"ERROR");return ()
-def _prm(l,p,ws,k):
- ky=(id(ws),k)
- if (rows:=_PC.get(ky)) is None:
-  gs={};fs=(w for w in ws if ((w[0].tier==0 and not w[0].f&16) if k==0 else (w[0].tier==1 and w[0].g!=7) if k==1 else w[0].g==7))
-  for w in fs:gs.setdefault((w[0].g,w[0].o//100,w[3]),[]).append(w)
-  rows=_PC[ky]=tuple((gk[2],tuple((_pd(nm),lb+"※"*bool(m.f&16)) for m,nm,*_,lb in sorted(it,key=lambda x:x[0].o))) for gk,it in sorted(gs.items()))
- c=_split(l)
- for idx,(gn,it) in enumerate(rows):
-  if idx:c.separator(factor=0.5)
-  c.label(text=gn);col=c.column(align=True)
-  for pn,lb in it:
-   if len(lb)>6:col.label(text=lb);col.prop(p,pn,text="")
-   else:col.prop(p,pn,text=lb)
-def _edit(bx,p,ws,g=None):
- _split(bx).prop(p,"template",text=_X["preset"])
- if g is not None and p.template!=g.pid:r=bx.row();r.scale_y=1.25;_o(r,"set_preset",ic="FILE_TICK")
- if p.synced!=p.template:
-  _ln(bx,Z["unsync"],"ERROR");r=bx.row();r.scale_y=1.35;_o(r,"load",ic="IMPORT");return
- bx.label(text=_X["basic"],icon="OPTIONS");_prm(bx,p,ws,0)
- r=bx.row();r.scale_y=1.35;_o(r,"apply",ic="CHECKMARK");_ln(bx,_X["pa_hint" if pv.is_active() else "unsync_hint"],"INFO")
- if _fold(bx,p,"show_adv",Z["props"]["show_adv"][2]):_prm(bx,p,ws,1)
- if _fold(bx,p,"show_ext",Z["props"]["show_ext"][2]):_ln(bx,_X["glob"],"INFO");_prm(bx,p,ws,2)
-class MIYURA_UL_groups(_bt.UIList):
- def draw_item(self,ctx,l,data,it,icon,act,prop,idx=0,flt=0):
-  s=l.split(factor=0.52,align=True);r=s.row(align=True);r.prop(it,"enabled",text="");r.label(text=it.name)
-  s.label(text=_X["gr"].format(it.preset,it.count),icon="ERROR" if it.bad else "NONE")
-class _PT(_bt.Panel):
- bl_space_type,bl_region_type,bl_category="VIEW_3D","UI","Miyura"
-class MIYURA_PT_main(_PT):
- bl_idname,bl_label="MIYURA_PT_main",Z["title"]
- def draw(self,cb):
-  l,o,pa=self.layout,_arm(cb),pv.is_active()
-  bx=l.box();c=bx.column(align=True)
-  c.label(text=o.name if o else _X["noarm"],icon="ARMATURE_DATA" if o else "ERROR")
-  if o and getattr(cb,"object",None) is not o:c.label(text=_X["auto_arm"],icon="LINKED")
-  c.label(text=_X["flow"].format(_VER),icon="INFO");p=cb.scene.miyura;c.label(text=_X["mode_a"].format(re.split(r"[\\/]",p.asset_path)[-1]) if p.asset_on else _X["mode_p"],icon="PACKAGE" if p.asset_on else "VIEWZOOM")
-  if pa:
-   cnt=pv._S.get("counts");nb=cnt.built if cnt else 0
-   r=l.box().row(align=True);r.label(text=_X["live_bar"].format(nb),icon="PLAY");_o(r,"preview",Z["btn"]["stop"],"PAUSE",depress=True)
-  if o and (bn:=len(_baked_ac(o)[1])):
-   r=l.box().row(align=True);r.label(text=_X["baked_bar"].format(bn),icon="REC");_o(r,"clear_bake",Z["btn"]["clear_bake"],"X")
-class _SP(_PT):
- bl_parent_id="MIYURA_PT_main"
-class MIYURA_PT_ana(_SP):
- bl_idname,bl_label="MIYURA_PT_ana",Z["sec"]["ana"]
- def draw(self,cb):
-  p=cb.scene.miyura;l=_lk(self.layout,p);v=l.column(align=True);v.prop(p,"use_vrm");p.use_vrm and v.prop(p,"vrm_path")
-  r=l.row();r.scale_y=1.5;r.enabled=bool(_arm(cb));_o(r,"analyze",ic="VIEWZOOM")
-  if not p.report:l.label(text=_X["none_yet"],icon="INFO");return
-  bx=l.box();c=bx.column(align=True);c.label(text=_X["sum"].format(len(p.chains),len(p.groups),p.s_col),icon="CHECKMARK")
-  c.label(text=_X["how"].format(Z["how"][getattr(sp,"DETECT",0)]),icon="BLANK1");w=bx.column(align=True);w.alert=True
-  for n,k in ((p.s_skip,"skipw"),(p.s_ov,"ovw"),(p.s_hv,"hvw"),(p.s_empty_col,"empty_colw")):n and _ln(w,_X[k].format(n),"ERROR")
-  if sp.DETECT==2 and (vw:=sp.VW):
-   w=bx.column(align=True);w.label(text=_X["vrmw"].format(len(vw)),icon="INFO")
-   for s in vw[:5]:w.label(text=s,icon="BLANK1")
-   len(vw)>5 and w.label(text=_X["more"].format(len(vw)-5),icon="BLANK1")
-class MIYURA_PT_grp(_SP):
- bl_idname,bl_label="MIYURA_PT_grp",Z["sec"]["grp"]
- def draw(self,cb):
-  p=cb.scene.miyura;l=_lk(self.layout,p);n=len(p.groups)
-  if not n:
-   _ln(l,_X["nogrp"],"INFO");bx=l.box();_ln(bx,_X["nogrp_edit"],"MODIFIER");_edit(bx,p,_meta(l,p));return
-  l.template_list("MIYURA_UL_groups","",p,"groups",p,"grp_idx",rows=min(max(n,2),5))
-  hr=l.row(align=True);hr.prop(p,"hl_grp",text=_X["hl_on" if p.hl_grp else "hl_off"],icon="HIDE_OFF" if p.hl_grp else "HIDE_ON",toggle=True);hr2=hr.row(align=True);hr2.enabled=bool(_arm(cb));_o(hr2,"sel_grp",ic="RESTRICT_SELECT_OFF")
-  if not 0<=p.grp_idx<n:return
-  g=p.groups[p.grp_idx];ws=_meta(l,p);bx=l.box();bx.label(text=_X["edit"].format(g.name,g.preset,g.count),icon="MODIFIER")
-  if len(sh:=[x.name for x in p.groups if x.pid==g.pid])>1:_ln(bx,_X["shared"].format("、".join(sh)),"LINKED")
-  g.enabled or _ln(bx,_X["off"],"PAUSE")
-  gr_rs=[r[1:] for r in filter(None,g.roots.split("\n"))];gr_any=any(r not in sp.OV.get("nocol",()) for r in gr_rs)
-  rc=bx.row();rc.enabled=bool(_arm(cb)) and bool(gr_rs);_o(rc,"grp_col",Z["btn"]["grp_col_off" if gr_any else "grp_col_on"],"MOD_PHYSICS" if gr_any else "CHECKMARK")
-  _edit(bx,p,ws,g)
-  if _fold(bx,p,"show_chains",_X["chains"].format(g.count)):
-   ids=[i for i,x in enumerate(p.chains) if x.grp==p.grp_idx]
-   ids or bx.label(text=_X["nochain"])
-   for i in ids[:40]:
-    x=p.chains[i];bad=x.skip!=Z["skip"][0];r=bx.split(factor=0.68,align=True);r.label(text=_X["chain_row"].format(x.root,x.nodes)+("" if x.col_on else _X["col_off_tag"]),icon="ERROR" if bad else "BONE_DATA");rb=r.row(align=True);_o(rb,"tog_col"," ","MOD_PHYSICS" if x.col_on else "CANCEL",i,depress=x.col_on);_o(rb,"rem"," ","X",i)
-    if bad:a=bx.row();a.alert=True;a.label(text=x.skip,icon="BLANK1")
-   len(ids)>40 and bx.label(text=_X["more"].format(len(ids)-40))
-  if _fold(bx,p,"show_manual",Z["props"]["show_manual"][2]):
-   bx.label(text=_X["manual"],icon="PIVOT_BOUNDBOX");c=bx.column(align=True)
-   _o(c,"add",ic="ADD");_o(c,"rem_sel",ic="REMOVE");r=c.row(align=True);r.enabled=bool(g.rule);_o(r,"regroup",ic="DECORATE_OVERRIDE")
-class MIYURA_PT_col(_SP):
- bl_idname,bl_label="MIYURA_PT_col",Z["sec"]["col"]
- def draw(self,cb):
-  p,C=cb.scene.miyura,Z["colsrc"];l=_lk(self.layout,p)
-  if p.report:
-   bx=l.box();c=bx.column(align=True)
-   src="、".join([C["rb"]]*(p.s_rb>0)+[C["vrm"]]*(sp.DETECT==2 and not p.vrm_skip_colliders)+[C["man"]]*bool(p.col_bones.strip())) or C["none"]
-   c.label(text=_X["col_sum"].format(src,p.s_col),icon="MESH_UVSPHERE")
-   p.s_rb and _ln(c,_X["col_hint"].format(p.s_rb),"INFO")
-   (mf:=getattr(sp,"MF",0)) and _ln(c,f"网格拟合碰撞体 {mf} 个","MESH_CAPSULE")
-   if p.s_empty_col>0:w=bx.column(align=True);w.alert=True;_ln(w,_X["empty_colw"].format(p.s_empty_col),"ERROR")
-  else:l.label(text=_X["none_yet"],icon="INFO")
-  c=l.column(align=True);c.prop(p,"auto_exclude");c.prop(p,"mesh_fit");p.mesh_fit and (c.prop(p,"mesh_fit_margin_mm"),c.prop(p,"mesh_fit_tapered"));(sp.DETECT==2 or p.vrm_skip_colliders) and c.prop(p,"vrm_skip_colliders");(p.s_rb>0 or sp.DETECT==1 or p.pmx_skip_static) and c.prop(p,"pmx_skip_static");c.prop(p,"ignore_masks");c.prop(p,"force_skirt_x9");c.prop(p,"ground_plane");p.ground_plane and (c.prop(p,"ground_z"),c.prop(p,"ground_margin"))
-  _o(l,"clear_col",ic="TRASH")
-  if _fold(l,p,"show_col",Z["props"]["show_col"][2]):c=_split(l);c.prop(p,"col_bones");c.prop(p,"col_radius")
-  if _fold(l,p,"show_x4",Z["props"]["show_x4"][2]):
-   _o(l,"x4_add",ic="MESH_UVSPHERE");o=getattr(cb,"object",None);ks=[k for k in Z["x4_keys"] if k[0] in (o.keys() if hasattr(o,"keys") else ())]
-   _ln(l,_X["x4_act"].format(o.name) if ks else _X["x4_none"],"INFO");c=_split(l)
-   for k,t in ks:c.prop(o,f'["{k}"]',text=t)
-class MIYURA_PT_sim(_SP):
- bl_idname,bl_label="MIYURA_PT_sim",Z["sec"]["sim"]
- def draw(self,cb):
-  l,p,pa=self.layout,cb.scene.miyura,pv.is_active();r=l.row(align=True);r.scale_y=1.65
-  r1=r.row(align=True);r1.enabled=pa or bool(_arm(cb));_o(r1,"preview",Z["btn"]["stop" if pa else "preview"],"PAUSE" if pa else "PLAY",depress=pa)
-  r2=r.row(align=True);r2.enabled=pa;_o(r2,"reset",ic="FILE_REFRESH")
-  c=_split(l);c.prop(p,"time_policy",text=_X["tp"])
-  p.time_policy in"24"and c.prop(p,"substeps");p.time_policy=="3" and c.prop(p,"max_var_step")
-  l.prop(p,"fast_preview")
-  if pa and (ls:=pv.last_stats()):l.label(text=_X["live_stat"].format(ls.sub,pv._S.get("ms",0.0),_X["live_rst"] if ls.rst else ""),icon="INFO")
-  if pa and (nh:=pv._S.get("nh",0)):l.label(text=_X["live_hv"].format(nh),icon="CHECKMARK")
-  if (o:=_arm(cb)) and (bn:=len(_baked_ac(o)[1])):
-   bx=l.box();_ln(bx,_X["baked_sim_on" if pa else "baked_sim_off"].format(bn),"INFO");_o(bx,"clear_bake",ic="X")
-  if pa and getattr(cb.scene,"sync_mode","NONE")!="NONE":
-   w=l.box();w.alert=True;_ln(w,_X["syncw"],"ERROR");_o(w,"fix_sync",ic="CHECKMARK")
-  if pa and (e:=(s:=pv._S).get("err")):w=l.box();w.alert=True;_ln(w,Z["rebuild"] if s.get("rebuild_needed") else Z["err"].get(str(s.get("ec")),e),"ERROR")
-class MIYURA_PT_bake(_SP):
- bl_idname,bl_label="MIYURA_PT_bake",Z["sec"]["bake"]
- def draw(self,cb):
-  l,p,sc=self.layout,cb.scene.miyura,cb.scene;f0,f1=sc.frame_start,sc.frame_end
-  l.label(text=_X["range"].format(f0,f1,f1-f0+1),icon="TIME")
-  if f1<f0:w=l.column();w.alert=True;w.label(text=_X["badrange"],icon="ERROR")
-  r=l.row();r.scale_y=1.55;r.enabled=bool(_arm(cb)) and f1>=f0;_o(r,"bake",ic="REC")
-  c=l.column(align=True);c.prop(p,"bake_loc");c.prop(p,"bake_grid");c.prop(p,"mute_cons")
-  if (o:=_arm(cb)) and (bn:=len(_baked_ac(o)[1])):
-   bx=l.box();_ln(bx,_X["baked_info"].format(bn),"REC");r2=bx.row();r2.scale_y=1.25;_o(r2,"clear_bake",ic="X")
-class MIYURA_PT_adv(_SP):
- bl_idname,bl_label,bl_options="MIYURA_PT_adv",Z["sec"]["adv"],{"DEFAULT_CLOSED"}
- def draw(self,cb):
-  l,p=self.layout,cb.scene.miyura;_ln(l,_X["adv_hint"],"INFO")
-  b1=l.box();b1.label(text=_X["adv_s1"]);c1=_split(b1)
-  for k in "time_scale blend_weight disc_policy".split():c1.prop(p,k)
-  p.disc_policy=="1" and b1.prop(p,"auto_reanchor")
-  b2=l.box();b2.label(text=_X["adv_s2"]);_split(b2).prop(p,"wind")
-  c2=b2.column(align=True)
-  for k in "wind_turb arc_length skirt_x2 skirt_g10 hinge_yield seg_dimless".split():c2.prop(p,k)
-  if _fold(l,p,"show_dbg",Z["props"]["show_dbg"][2]):
-   for t,ks in Z["adv_rows"]:
-    bx=l.box();bx.label(text=t);c=_split(bx)
-    for k in ks:c.prop(p,k)
-   bx=l.box();_ln(bx,_X["dbg_txt"],"TEXT");_split(bx).prop(p,"adv_txt");c=bx.column(align=True)
-   for k in ("adv_new","x2_sug","ref_sug","warm"):_o(c,k)
-  b3=l.box();b3.label(text=_X["adv_s3"]);_split(b3).prop(p,"dll_path");_o(b3,"restore",ic="LOOP_BACK")
-class MIYURA_PT_ast(_SP):
- bl_idname,bl_label="MIYURA_PT_ast",Z["sec"]["ast"]
- def draw(self,cb):
-  l,p,o=self.layout,cb.scene.miyura,bool(_arm(cb));c=_split(l);c.prop(p,"asset_path");c.prop(p,"asset_rest")
-  r=l.row(align=True);r.scale_y=1.3;r.enabled=o;_o(r,"asset_off" if p.asset_on else "asset_on",ic="X" if p.asset_on else "IMPORT")
-  p.asset_on and p.asset_info and _ln(l.box(),p.asset_info,"PACKAGE")
-  bx=l.box();bx.label(text=_X["exp"],icon="EXPORT");c=_split(bx);c.prop(p,"exp_path");c.prop(p,"exp_hex");c.prop(p,"exp_nosrc");r=bx.row();r.enabled=o and not p.asset_on;_o(r,"exp_asset",ic="EXPORT")
-  if _fold(l,p,"show_diag",Z["props"]["show_diag"][2]):
-   r=l.row();r.enabled=o or pv.is_active();_o(r,"diag",ic="VIEWZOOM");ls=p.diag_txt.split("\n") if p.diag_txt else []
-   for t in ls[:40]:l.label(text=t)
-   len(ls)>40 and l.label(text=_X["more"].format(len(ls)-40))
-_CL=(MiyuraChainItem,MiyuraGroupItem,MiyuraProps,MIYURA_OT_act,MIYURA_UL_groups,MIYURA_PT_main,MIYURA_PT_ana,MIYURA_PT_grp,MIYURA_PT_col,MIYURA_PT_sim,MIYURA_PT_bake,MIYURA_PT_ast,MIYURA_PT_adv)
-def _on_load(_=None):pv.stop_preview();_HL["arm"],_HL["rev"]="",_HL["rev"]+1
-if _ps:=getattr(bpy.app.handlers,"persistent",None):_on_load=_ps(_on_load)
+Z = json.loads(b.read_bytes(b._HERE + "/presets/ui_zh.json"))
+_KIND = {"b": P.BoolProperty, "i": P.IntProperty, "f": P.FloatProperty, "s": P.StringProperty, "e": P.EnumProperty}
+_BUSY, _HL = False, {}
+_ORANGE, _YELLOW, _ZONES = (1.0, 0.45, 0.05, 1.0), (1.0, 0.95, 0.15, 1.0), ("头", "躯干腿", "上臂", "前臂手")
+
+def _preset_doc(p):
+    raw = (getattr(p, "presets_json", "") or "").strip()
+    return json.loads(raw) if raw else json.loads(b.read_bytes(b.presets_dir() + "/default_presets.json"))
+
+def _preset_entry(doc, name):
+    return next((pr for pr in doc.get("presets", ()) if pr.get("name") == name), None)
+
+_ENUM_KEEP = []  # Blender needs the strings of dynamic enum items kept alive
+
+def _preset_items(self, ctx):
+    """Built-in presets first (stable indices), then per-group clones '<preset>@<root>' found in the working document."""
+    out = [tuple(i) for i in Z["props"]["edit_preset"][4]["items"]]
+    known = {i[0] for i in out}
+    try:
+        doc = _preset_doc(self) if self is not None else {}
+    except Exception:
+        doc = {}
+    out += [(pr["name"], pr.get("label") or pr["name"], Z["status"]["overridden"]) for pr in doc.get("presets", ())
+            if "@" in str(pr.get("name", "")) and pr["name"] not in known]
+    _ENUM_KEEP[:] = out
+    return _ENUM_KEEP
+
+def _zone_text(mask):
+    return "免碰撞" if mask == 0 else ("全四区" if (mask & 15) == 15 else "+".join(_ZONES[k] for k in range(4) if (mask >> k) & 1) or "无")
+
+def _redraw(ctx=None):
+    for w in getattr(getattr(ctx or bpy.context, "window_manager", None), "windows", ()) or ():
+        for a in getattr(getattr(w, "screen", None), "areas", ()) or ():
+            if a.type == "VIEW_3D":
+                a.tag_redraw()
+
+def _csv_toggle(text, items, present):
+    cur = sp.bone_names(text)
+    if present:
+        cur.extend(nm for nm in items if nm not in cur)
+    else:
+        drop = set(items)
+        cur = [nm for nm in cur if nm not in drop]
+    return ",".join(cur)
+
+def _refresh_live(ctx, p):
+    arm, sc = find_armature(ctx) or bpy.data.objects.get(getattr(p, "summary_arm", "")), getattr(ctx, "scene", None)
+    if arm is None or sc is None:
+        return
+    cb = _Ctx(ctx, arm)
+    for active, fn in ((pv.is_active(), lambda: (pv.start_preview(cb, p), sc.frame_set(sc.frame_current))),
+                       (diag.overlay_active(), lambda: diag.enable_overlay(cb, p))):
+        if active:
+            try:
+                fn()
+            except Exception:
+                pass
+
+def _curve_ends(v):
+    k = v.get("keys") if isinstance(v, dict) else None
+    return (float(k[0][1]), float(k[-1][1])) if k else ((float(v), float(v)) if isinstance(v, (int, float)) else (1.0, 1.0))
+
+def _curve_at(v, t):
+    k = v.get("keys") if isinstance(v, dict) else None
+    if not k:
+        return float(v) if isinstance(v, (int, float)) else 1.0
+    if t <= k[0][0]:
+        return float(k[0][1])
+    for (t0, v0), (t1, v1) in zip(k, k[1:]):
+        if t <= t1:
+            return float(v0 + (v1 - v0) * (t - t0) / max(t1 - t0, 1e-9))
+    return float(k[-1][1])
+
+_COMP = ("warp", "weft", "shear", "bend")
+_TIER_CACHE = {}
+
+def tier_compliance(p, tier):
+    """Warp / weft / shear / bend compliance of a fabric tier, as the rig itself reports it (no host-side table)."""
+    if tier not in _TIER_CACHE:
+        lib = b.load_lib(getattr(p, "dll_path", ""))
+        doc = json.dumps({"schema_version": 2, "presets": [{"name": "t", "solver_kind": "cloth_sheet.open_sheet", "fabric_tier": tier}]}).encode()
+        ctx = b.P()
+        lib.create(b.by(ctx))
+        try:
+            lib.load_presets(ctx, doc, len(doc))
+            pi = lib.struct("get_preset_info", b.PresetInfo, ctx, 0)
+            _TIER_CACHE[tier] = tuple(float(getattr(pi, c + "_compliance")) for c in _COMP)
+        finally:
+            lib.destroy(ctx)
+    return _TIER_CACHE[tier]
+
+def _fabric_changed(self, ctx):
+    """Compliances the preset does not set follow the newly chosen tier."""
+    global _BUSY
+    if _BUSY:
+        return
+    pr = _preset_entry(_preset_doc(self), self.edit_preset)
+    if pr is not None and str(pr.get("solver_kind", "")).startswith("cloth_sheet."):
+        sh, tv = pr.get("sheet", {}), tier_compliance(self, self.fabric)
+        _BUSY = True
+        try:
+            for c, v in zip(_COMP, tv):
+                if c + "_compliance" not in sh:
+                    setattr(self, "ed_" + c, v)
+        finally:
+            _BUSY = False
+    _ed_live(self, ctx)
+
+def _ed_live(self, ctx):
+    """Any preset slider: write it into the working preset document and push it to the running preview at once."""
+    if not _BUSY and _preset_entry(_preset_doc(self), self.edit_preset) is not None:
+        _write_preset(self)
+        _sync_simple(self)
+        _refresh_live(ctx, self)
+
+def _sync_simple(p):
+    """Simple-mode sliders follow the preset fields; sliders the fields cannot be reproduced by are marked customised."""
+    global _BUSY
+    vals, custom = tiers.from_fields(p.ed_stiff, p.ed_zeta, p.ed_grav, p.ed_lin, p.ed_cone, p.ed_soft)
+    was, _BUSY = _BUSY, True
+    try:
+        for k, v in vals.items():
+            setattr(p, k, v)
+        p.simple_custom = ",".join(sorted(custom))
+    finally:
+        _BUSY = was
+
+def _simple_changed(name):
+    def upd(self, ctx):
+        global _BUSY
+        if _BUSY:
+            return
+        _BUSY = True
+        try:
+            if name == "s_soft":
+                self.ed_stiff = round(tiers.omega_of(self.s_soft), 4)
+            elif name == "s_settle":
+                self.ed_zeta = round(tiers.zeta_of(self.s_settle), 4)
+            elif name == "s_float":
+                self.ed_grav, self.ed_lin = (round(v, 4) for v in tiers.float_fields(self.s_float))
+            else:
+                self.ed_cone, self.ed_soft = tiers.SWING[self.s_swing], tiers.SWING_SOFT
+            self.ed_damp = round(2.0 * self.ed_zeta * self.ed_stiff, 4)  # lambda = 2 zeta omega
+        finally:
+            _BUSY = False
+        _ed_live(self, ctx)
+    return upd
+
+def _zeta_changed(self, ctx):
+    global _BUSY
+    if not _BUSY:
+        _BUSY, self.ed_damp, _BUSY = True, round(2.0 * self.ed_zeta * self.ed_stiff, 4), False  # lambda = 2 zeta omega
+        _ed_live(self, ctx)
+
+def _load_preset_fields(p, ctx=None):
+    global _BUSY
+    pr = None if _BUSY else _preset_entry(_preset_doc(p), getattr(p, "edit_preset", "skirt"))
+    if pr is None:
+        return
+    _BUSY = True
+    try:
+        kind, tier = str(pr.get("solver_kind", "")), pr.get("fabric_tier", "")
+        if tier in sp.FABRICS:
+            p.fabric = tier
+        blk = pr.get("sheet" if kind.startswith("cloth_sheet.") else "chain", {})
+        p.ed_lin, p.ed_ang = float(blk.get("root_linear_inertia_scale", 1.0)), float(blk.get("root_angular_inertia_scale", 1.0))
+        if kind.startswith("cloth_sheet."):
+            sh = pr.get("sheet", {})
+            p.ed_iters, p.ed_thick = int(sh.get("xpbd_iterations", 4)), float(sh.get("thickness_m", 0.004))
+            p.ed_fric, p.ed_wind = float(sh.get("surface_friction", 0.2)), float(sh.get("wind_response", 0.5))
+            p.ed_margin = float(sh.get("collision_margin_m", 0.002))
+            p.ed_auto_warp = bool(sh.get("auto_warp_subdiv", True))
+            p.ed_anti_curl = bool(sh.get("edge_anti_curl", kind == "cloth_sheet.open_sheet"))
+            for c, v in zip(_COMP, tier_compliance(p, p.fabric)):
+                setattr(p, "ed_" + c, float(sh.get(c + "_compliance", v)))
+        else:
+            ch, nd = pr.get("chain", {}), pr.get("nodes", {})
+            p.ed_stiff, p.ed_damp = float(ch.get("stiffness_rate", 13.42)), float(ch.get("damping_rate", 6.32))
+            p.ed_grav, p.ed_wind = float(ch.get("gravity_scale", 1.0)), float(ch.get("wind_response", 0.4))
+            p.ed_drag, p.ed_wet = float(ch.get("aero_drag", 0.0)), float(ch.get("wetness", 0.0))
+            p.ed_margin = float(ch.get("collision_margin_m", 0.003))
+            m, r = nd.get("mass_kg", 0.02), nd.get("radius_m", 0.015)
+            p.ed_mass = float(m if isinstance(m, (int, float)) else 0.02)
+            p.ed_rad = float(r["keys"][0][1] if isinstance(r, dict) and r.get("keys") else (r if isinstance(r, (int, float)) else 0.015))
+            sm = nd.get("stiffness_mul", 1.0)
+            p.ed_smul_root, p.ed_smul_tip = _curve_ends(sm)
+            n = min(max(len(sm["keys"]) if isinstance(sm, dict) and sm.get("keys") else 2, 2), 5)
+            p.ed_curve_n = n
+            p.ed_smul_mid = [_curve_at(sm, (i + 1) / (n - 1)) if i < n - 2 else 1.0 for i in range(3)]
+            p.ed_zeta = p.ed_damp / (2.0 * max(p.ed_stiff, 1e-6))
+            c = nd.get("cone_limit_rad", 0.0)
+            p.ed_cone, p.ed_soft = float(c if isinstance(c, (int, float)) else max(c)), float(ch.get("angle_limit_softness", 0.0))
+            p.ed_cone_asym = isinstance(c, list)
+            p.ed_cone4 = [float(x) for x in c] if isinstance(c, list) else [p.ed_cone or tiers.SWING["mid"]] * 4
+    finally:
+        _BUSY = False
+    if not str(pr.get("solver_kind", "")).startswith("cloth_sheet."):
+        _sync_simple(p)
+
+def _group_csv(item, ctx, attr, disable_flag):
+    if _BUSY or not getattr(ctx, "scene", None):
+        return
+    p, roots = ctx.scene.miyura, sp.bone_names(item.roots)
+    if roots:
+        setattr(p, attr, _csv_toggle(getattr(p, attr), roots, disable_flag))
+        _refresh_live(ctx, p)
+
+def _group_selected(self, ctx):
+    if _BUSY:
+        return
+    if 0 <= self.group_index < len(self.groups):
+        g = self.groups[self.group_index]
+        if g.preset in {i[0] for i in _preset_items(self, ctx)} and self.edit_preset != g.preset:
+            self.edit_preset = g.preset
+    _redraw(ctx)
+
+def _draw_highlight():
+    p = getattr(getattr(bpy.context, "scene", None), "miyura", None)
+    if p is None or not p.highlight_group or not (0 <= p.group_index < len(p.groups)):
+        return
+    arm = bpy.data.objects.get(p.summary_arm) or find_armature(bpy.context)
+    if arm is None or arm.type != "ARMATURE":
+        return
+    g = p.groups[p.group_index]
+    try:
+        bones = json.loads(g.bones) if g.bones else []
+    except Exception:
+        return
+    roots, aw, pbs = set(sp.bone_names(g.roots)), sp.world_matrix(arm), arm.pose.bones
+    rot, tr, lines, pts = aw[:3, :3], aw[:3, 3], [], []
+    for nm in bones:
+        pb = pbs.get(nm)
+        if pb is not None:
+            h, t = tuple(float(x) for x in (rot @ pb.head + tr)), tuple(float(x) for x in (rot @ pb.tail + tr))
+            lines.extend((h, t))
+            if nm in roots:
+                pts.append(h)
+    if not lines:
+        return
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    sh = gpu.shader.from_builtin("UNIFORM_COLOR")
+    gpu.state.line_width_set(3.0)
+    sh.bind()
+    sh.uniform_float("color", _ORANGE)
+    batch_for_shader(sh, "LINES", {"pos": lines}).draw(sh)
+    if pts:
+        gpu.state.point_size_set(8.0)
+        sh.uniform_float("color", _YELLOW)
+        batch_for_shader(sh, "POINTS", {"pos": pts}).draw(sh)
+    gpu.state.line_width_set(1.0)
+
+def _disable_highlight():
+    sv3 = getattr(bpy.types, "SpaceView3D", None)
+    if _HL.get("handle") is not None and sv3 is not None:
+        sv3.draw_handler_remove(_HL["handle"], "WINDOW")
+    _HL.clear()
+
+def _hl_changed(self, ctx):
+    if self.highlight_group:
+        sv3 = getattr(bpy.types, "SpaceView3D", None)
+        if "handle" not in _HL and sv3 is not None and hasattr(sv3, "draw_handler_add"):
+            _HL["handle"] = sv3.draw_handler_add(_draw_highlight, (), "WINDOW", "POST_VIEW")
+    else:
+        _disable_highlight()
+    _redraw(ctx)
+
+def _debug_changed(self, context):
+    if self.show_debug:
+        arm = find_armature(context)
+        if arm is None:
+            self.show_debug = False
+            return
+        try:
+            print(Z["msg"]["debug_on"].format(n=diag.enable_overlay(_Ctx(context, arm), self)))
+        except Exception as e:  # noqa: BLE001
+            print(Z["msg"]["debug_fail"].format(e=e))
+            self.__dict__["show_debug"] = False
+    else:
+        diag.disable_overlay()
+
+def _ext_mode_changed(key):
+    def upd(self, ctx):
+        modes = decl.jload(self, "ext_modes", {})
+        mode = getattr(self, "ext_" + key)
+        if mode == "auto":
+            modes.pop(key, None)
+        else:
+            modes[key] = mode
+        decl.jstore(self, "ext_modes", modes)
+        _refresh_live(ctx, self)
+    return upd
+
+_EXT_FIELDS = {"x2_iters": "x2.iteration_count", "x9_iters": "x9.iteration_count", "x9_repulsion": "x9.repulsion_stiffness"}
+
+def _ext_field_changed(name):
+    def upd(self, ctx):
+        fields, v = decl.jload(self, "ext_fields", {}), getattr(self, name)
+        if v:
+            fields[_EXT_FIELDS[name]] = v
+        else:
+            fields.pop(_EXT_FIELDS[name], None)
+        decl.jstore(self, "ext_fields", fields)
+        _refresh_live(ctx, self)
+    return upd
+
+def _live_changed(self, ctx):
+    _refresh_live(ctx, self)
+
+def _make_prop(name, spec):
+    kind, default, label = spec[0], spec[1], spec[2]
+    extra = dict(spec[4]) if len(spec) > 4 else {}
+    kw = {"name": label, "description": spec[3] if len(spec) > 3 else ""}
+    for k in ("min", "max", "precision", "step"):
+        if kind == "v" and k in extra:
+            kw[k] = extra[k]
+    if kind == "v":
+        upd = _ed_live if name.startswith("ed_") else (_live_changed if name == "world_up" else None)
+        return P.FloatVectorProperty(size=len(default), default=tuple(default), **({"update": upd} if upd else {}), **kw)
+    if kind == "e":
+        kw["items"] = [tuple(i) for i in extra.pop("items")]
+        if name == "edit_preset":
+            kw["items"], default = _preset_items, 0
+    for k in ("min", "max", "subtype", "precision", "step"):
+        if k in extra:
+            kw[k] = extra[k]
+    upd = {"show_debug": _debug_changed, "highlight_group": _hl_changed, "ed_zeta": _zeta_changed,
+           "edit_preset": lambda s, c: _load_preset_fields(s, c), "fabric": _fabric_changed}.get(name)
+    if upd is None and name.startswith("ext_x"):
+        upd = _ext_mode_changed(name[4:])
+    if upd is None and name in _EXT_FIELDS:
+        upd = _ext_field_changed(name)
+    if upd is None and name in ("world_up", "collider_source", "use_pmx", "vrm_colliders", "native_objects", "nominal_dt"):
+        upd = _live_changed
+    if upd is None and name.startswith("ed_"):
+        upd = _ed_live
+    if upd is None and name in ("s_soft", "s_settle", "s_float", "s_swing"):
+        upd = _simple_changed(name)
+    if upd:
+        kw["update"] = upd
+    return _KIND[kind](default=default, **kw)
+
+def _collider_edited(item, ctx):
+    """A collider row changed: store it in the scene's override list (bone names, so it survives re-analysis) and rebuild live."""
+    if _BUSY or not getattr(ctx, "scene", None):
+        return
+    p = ctx.scene.miyura
+    rows = [o for o in sp.collider_overrides(p) if (o["a"], o["b"], int(o["zone"])) != (item.bone_a, item.bone_b, item.zone)]
+    if not item.enabled or item.use_r or item.use_m:
+        rows.append({"a": item.bone_a, "b": item.bone_b, "zone": item.zone, "off": not item.enabled,
+                     "r": round(float(item.r), 6) if item.use_r else None, "m": round(float(item.m), 6) if item.use_m else None})
+    p.collider_overrides = json.dumps(rows, ensure_ascii=False) if rows else ""
+    _refresh_live(ctx, p)
+
+class MiyuraColliderItem(bpy.types.PropertyGroup):
+    name: P.StringProperty(default="")
+    bone_a: P.StringProperty(default="")
+    bone_b: P.StringProperty(default="")
+    zone: P.IntProperty(default=1)
+    fit: P.FloatProperty(default=0.0)
+    margin: P.FloatProperty(default=0.0)
+    enabled: P.BoolProperty(name="启用", default=True, update=_collider_edited)
+    use_r: P.BoolProperty(name="自定半径", default=False, update=_collider_edited)
+    r: P.FloatProperty(name="半径", default=0.05, min=0.001, max=2.0, precision=4, update=_collider_edited)
+    use_m: P.BoolProperty(name="自定余量", default=False, update=_collider_edited)
+    m: P.FloatProperty(name="余量", default=0.0, min=0.0, max=0.5, precision=4, update=_collider_edited)
+
+def _group_decl(item, ctx):
+    """A group's filter / reference bone changed: store it per chain root and rebuild live."""
+    if _BUSY or not getattr(ctx, "scene", None):
+        return
+    p, roots = ctx.scene.miyura, sp.bone_names(item.roots)
+    filters, refs = decl.jload(p, "chain_filters", {}), decl.jload(p, "ref_bones", {})
+    nodes = sorted({int(t) for t in sp.names_of(item.excl_nodes) if t.isdigit() and int(t) < 64})
+    mask = sum(bit for bit, on in zip(decl.ZONES, (item.z_head, item.z_torso, item.z_uarm, item.z_fhand)) if on)
+    for r in roots:
+        f = {}
+        if item.use_zones:
+            f["z"] = mask
+        if nodes:
+            f["n"] = nodes
+        if f:
+            filters[r] = f
+        else:
+            filters.pop(r, None)
+        if item.ref_bone.strip():
+            refs[r] = item.ref_bone
+        else:
+            refs.pop(r, None)
+    decl.jstore(p, "chain_filters", filters)
+    decl.jstore(p, "ref_bones", refs)
+    _refresh_live(ctx, p)
+
+class MiyuraGroupItem(bpy.types.PropertyGroup):
+    name: P.StringProperty(default="")
+    title: P.StringProperty(default="")
+    preset: P.StringProperty(default="")
+    info: P.StringProperty(default="")
+    is_sheet: P.BoolProperty(default=False)
+    enabled: P.BoolProperty(name="启用", default=True, update=lambda s, c: _group_csv(s, c, "skip_roots", not s.enabled))
+    collision: P.BoolProperty(name="参与碰撞", default=True, update=lambda s, c: _group_csv(s, c, "no_collision", not s.collision))
+    roots: P.StringProperty(default="")
+    bones: P.StringProperty(default="")
+    node_count: P.IntProperty(default=0)
+    chain_count: P.IntProperty(default=0)
+    status: P.StringProperty(default="")
+    ref_bone: P.StringProperty(name="参考骨", default="", description="X5 跳变保护跟随的骨（需要预设的 x5.blend_weight 大于 0）", update=_group_decl)
+    use_zones: P.BoolProperty(name="自定碰撞分区", default=False, update=_group_decl)
+    z_head: P.BoolProperty(name="头", default=True, update=_group_decl)
+    z_torso: P.BoolProperty(name="躯干腿", default=True, update=_group_decl)
+    z_uarm: P.BoolProperty(name="上臂", default=True, update=_group_decl)
+    z_fhand: P.BoolProperty(name="前臂手", default=True, update=_group_decl)
+    excl_nodes: P.StringProperty(name="排除节点", default="", description="不参与静态碰撞的节点序号，逗号分隔（0 = 根）；布片不支持", update=_group_decl)
+
+_PROP_ANNS = {k: _make_prop(k, v) for k, v in Z["props"].items()}
+_PROP_ANNS.update({
+    "groups": P.CollectionProperty(type=MiyuraGroupItem),
+    "group_index": P.IntProperty(name="当前分组", default=0, update=_group_selected),
+    "summary_arm": P.StringProperty(default=""), "summary_text": P.StringProperty(default=""),
+    "summary_zones": P.StringProperty(default=""), "summary_diag": P.StringProperty(default=""),
+    "summary_warn": P.StringProperty(default=""), "summary_ident": P.StringProperty(default=""),
+    "preset_overrides": P.StringProperty(default=""),
+    "simple_custom": P.StringProperty(default=""),
+    "colliders": P.CollectionProperty(type=MiyuraColliderItem),
+    "collider_index": P.IntProperty(name="当前碰撞体", default=0),
+    "collider_overrides": P.StringProperty(default=""),
+    # declarations, JSON by bone / chain-root name (decl.py)
+    "ext_modes": P.StringProperty(default=""), "ext_fields": P.StringProperty(default=""), "x2_links": P.StringProperty(default=""),
+    "ref_bones": P.StringProperty(default=""), "chain_filters": P.StringProperty(default=""),
+    "ext_keys": P.StringProperty(default=""), "summary_detect": P.StringProperty(default=""), "details_text": P.StringProperty(default=""),
+    "legacy_found": P.StringProperty(default=""),  # 0.1.1 data seen on load; cleared by the migration
+})
+MiyuraProps = type("MiyuraProps", (bpy.types.PropertyGroup,), {"__annotations__": _PROP_ANNS})
+
+class MIYURA_UL_groups(bpy.types.UIList):
+    def draw_item(self, ctx, layout, data, item, icon, active_data, active_propname, index=0):
+        sp_row = layout.split(factor=0.76, align=True)
+        left = sp_row.row(align=True)
+        left.prop(item, "enabled", text="")
+        left.label(text=item.title, icon="MOD_CLOTH" if item.is_sheet else "BONE_DATA")
+        if "@" in item.preset:
+            left.label(text=Z["status"]["overridden"], icon="MODIFIER")
+        right = sp_row.row(align=True)
+        right.alignment = "RIGHT"
+        right.label(text=f"{item.node_count}点")
+
+class MIYURA_UL_colliders(bpy.types.UIList):
+    def draw_item(self, ctx, layout, data, item, icon, active_data, active_propname, index=0):
+        row = layout.row(align=True)
+        row.prop(item, "enabled", text="")
+        row.label(text=item.name, icon="MESH_CAPSULE")
+        tag = Z["status"]["overridden"] if (item.use_r or item.use_m) else ""
+        row.label(text=(f"{tag} " if tag else "") + f"{(item.r if item.use_r else item.fit) + (item.m if item.use_m else item.margin):.3f}")
+
+class _Ctx:
+    def __init__(self, ctx, arm):
+        self.object, self.scene = arm, ctx.scene
+
+def find_armature(ctx):
+    o = getattr(ctx, "object", None)
+    if o is None or o.type == "ARMATURE":
+        return o
+    for m in getattr(o, "modifiers", ()) or ():
+        if m.type == "ARMATURE" and getattr(m, "object", None) is not None:
+            return m.object
+    par = getattr(o, "parent", None)
+    return par if par is not None and par.type == "ARMATURE" else None
+
+def explain(e):
+    if isinstance(e, b.AbiMismatch):
+        return Z["err"]["abi"].format(e=e)
+    return Z["err"].get(str(getattr(e, "code", ""))) or sp.read_error(e) if isinstance(e, b.RigError) else str(e)
+
+def _populate_colliders(lib, model, p):
+    """Active colliders from the rig diagnostics plus the disabled ones kept in the scene's override list."""
+    global _BUSY
+    names, ov = model.sk.names, {(o["a"], o["b"], int(o["zone"])): o for o in sp.collider_overrides(p)}
+    rows = []
+    for c in lib.rows("get_diag_colliders", b.DiagCollider, model.ctx):
+        if not sp.overridable(c.zone_layer_mask):
+            continue  # native colliders (PMX, VRM, objects) are not in the override table
+        rows.append((names[c.bone_a], names[c.bone_b] if c.bone_b >= 0 else "", int(c.zone_layer_mask), float(c.fit_radius),
+                     float(c.inflation_margin)))
+    seen = {(a, bb, z) for a, bb, z, _, _ in rows}
+    rows += [(k[0], k[1], k[2], float(o.get("r") or 0.05), float(o.get("m") or 0.0)) for k, o in ov.items()
+             if k not in seen and sp.overridable(k[2])]
+    _BUSY = True
+    try:
+        p.colliders.clear()
+        for a, bb, z, fit, mg in rows:
+            it, o = p.colliders.add(), ov.get((a, bb, z), {})
+            zone = next((_ZONES[k] for k in range(4) if (z >> k) & 1), "?")
+            it.name = f"{zone} · {a}" + ("" if bb in ("", a) else f" → {bb}")
+            it.bone_a, it.bone_b, it.zone, it.fit, it.margin = a, bb, z, fit, mg
+            it.enabled, it.use_r, it.use_m = not o.get("off", False), o.get("r") is not None, o.get("m") is not None
+            it.r, it.m = float(o["r"]) if o.get("r") is not None else max(fit, 0.001), float(o["m"]) if o.get("m") is not None else mg
+        p.collider_index = min(p.collider_index, max(0, len(p.colliders) - 1))
+    finally:
+        _BUSY = False
+
+def _populate_groups(lib, model, arm, p):
+    global _BUSY
+    sk, ctx = model.sk, model.ctx
+    labels = {pr["name"]: pr.get("label") or pr["name"] for pr in _preset_doc(p).get("presets", ())}
+    skipped_set, nocoll_set, buckets = set(sp.bone_names(p.skip_roots, sk.index)), set(sp.bone_names(p.no_collision, sk.index)), {}
+    status = dict(diag.chain_status(lib, model))
+    filters, refs = decl.jload(p, "chain_filters", {}), decl.jload(p, "ref_bones", {})
+    for i, ci in enumerate(model.chains):
+        if ci.skip_reason not in (0, 5, 6):
+            continue
+        pname = lib.text("get_preset_name", ctx, ci.preset_index) if ci.preset_index >= 0 else "custom"
+        is_sheet = ci.sheet_index >= 0
+        key = (0, ci.sheet_index, pname) if is_sheet else (1, 0, pname)
+        ent = buckets.setdefault(key, {"preset": pname, "is_sheet": is_sheet, "roots": [], "bones": [],
+                                       "nodes": 0, "chains": 0, "solver": int(ci.solver_kind), "mask": 0})
+        ent["roots"].append(sk.names[ci.root_bone])
+        ent["bones"].extend(sk.names[bi] for bi in lib.u32s("get_chain_bones", ctx, i))
+        ent["nodes"], ent["chains"], ent["mask"] = ent["nodes"] + int(ci.node_count), ent["chains"] + 1, ent["mask"] | int(ci.collision_layer_mask)
+    _BUSY = True
+    try:
+        p.groups.clear()
+        for key in sorted(buckets):
+            ent, g = buckets[key], p.groups.add()
+            plab, unit = labels.get(ent["preset"], ent["preset"]), ("列" if ent["is_sheet"] else "条")
+            g.name = f"{'sheet' if ent['is_sheet'] else 'chain'}:{ent['preset']}:{key[1]}"
+            g.title, g.preset, g.is_sheet = f"{plab} ({ent['chains']}{unit})", ent["preset"], ent["is_sheet"]
+            g.info = f"{Z['solver'].get(str(ent['solver']), str(ent['solver']))} · {_zone_text(ent['mask'])}"
+            g.roots, g.bones = ",".join(ent["roots"]), json.dumps(list(dict.fromkeys(ent["bones"])), ensure_ascii=False)
+            g.node_count, g.chain_count = ent["nodes"], ent["chains"]
+            first = ent["roots"][0]
+            f = filters.get(first) or {}
+            g.use_zones = f.get("z") is not None
+            z = int(f.get("z") or 15)
+            g.z_head, g.z_torso, g.z_uarm, g.z_fhand = (bool(z & bit) for bit in decl.ZONES)
+            g.excl_nodes, g.ref_bone = ",".join(str(n) for n in f.get("n", [])), refs.get(first, "")
+            g.status = _group_status([status.get(r) for r in ent["roots"]], lib, ctx, sk)
+            g.enabled, g.collision = not all(r in skipped_set for r in ent["roots"]), not all(r in nocoll_set for r in ent["roots"])
+        p.group_index, p.summary_arm = min(p.group_index, max(0, len(p.groups) - 1)), arm.name
+    finally:
+        _BUSY = False
+    _group_selected(p, bpy.context)
+    _load_preset_fields(p)
+
+def _on_chains(p):
+    """The edited cloth preset has groups, and every one of them fell back to chains (a skirt of separate flaps, for one)."""
+    of = [g.is_sheet for g in p.groups if g.preset == p.edit_preset]
+    return bool(of) and not any(of)
+
+def _group_status(infos, lib, ctx, sk):
+    """Effective preset, retreat reasons, X5 reference bones and zones of a group's chains ."""
+    infos = [x for x in infos if x is not None]
+    if not infos:
+        return ""
+    eff = sorted({lib.text("get_preset_name", ctx, x.effective_preset) for x in infos if x.effective_preset >= 0})
+    ret = sorted({diag.RETREAT[x.retreat_reason] for x in infos if 0 < x.retreat_reason < len(diag.RETREAT)})
+    refs = sorted({sk.names[x.x5_reference_bone] for x in infos if 0 <= x.x5_reference_bone < len(sk.names)})
+    zones = 0
+    for x in infos:
+        zones |= x.effective_layer_mask
+    out = f"生效 {'/'.join(eff) or '—'} · 分区 {_zone_text(zones)}"
+    if refs:
+        out += f" · 参考骨 {'/'.join(refs)}"
+    if ret:
+        out += f" · 退链 {'/'.join(ret)}"
+    return out
+
+class _Op(bpy.types.Operator):
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, ctx):
+        return find_armature(ctx) is not None
+
+    def execute(self, ctx):
+        arm, p = find_armature(ctx), ctx.scene.miyura
+        if arm is None:
+            self.report({"ERROR"}, Z["msg"]["no_arm"])
+            return {"CANCELLED"}
+        try:
+            text = self.run(_Ctx(ctx, arm), p)
+        except (b.RigError, b.AbiMismatch, ValueError, OSError, AssertionError) as e:
+            self.report({"ERROR"}, explain(e))
+            return {"CANCELLED"}
+        if text:
+            self.report({"INFO"}, text)
+        return {"FINISHED"}
+
+def _op(idname, label, body):
+    return type("MIYURA_OT_" + idname.split(".")[1], (_Op,), {"bl_idname": idname, "bl_label": label, "run": body})
+
+def _asset_warn(lib, model):
+    """What the rig noticed while loading a `.miyura`: presets that differ from the library, rest pose deviations."""
+    ai = assets.info(lib, model)
+    if ai is None or ai.reserved[0] == 0:
+        return ""
+    out = []
+    if ai.flags & 32:  # LIBRARY_CHANGED
+        out.append(Z["msg"]["asset_lib_changed"])
+    if ai.rest_warn_count:
+        out.append(Z["msg"]["asset_rest_warn"].format(n=ai.rest_warn_count, mm=ai.rest_max_dev_m * 1000.0))
+    return "；".join(out)
+
+def _ident_text(lib, model, p):
+    """Profile, run mode, extension set and digests of the session the model would run (empty on an older library)."""
+    sess = sp.Session(lib, model, p)
+    try:
+        d = diag.identity(lib, sess)
+    finally:
+        sess.close()
+    if d is None:
+        return ""
+    return Z["msg"]["ident"].format(ext="+".join(d["extensions"]) or Z["msg"]["ident_none"], **{k: d[k] for k in ("profile", "mode", "topology", "config", "params")})
+
+def _analyze(self, cb, p):
+    lib = b.load_lib(p.dll_path)
+    model = sp.make_model(lib, cb.object, p)
+    try:
+        c, rep = model.counts, diag.report(lib, model)
+        cols = lib.rows("get_diag_colliders", b.DiagCollider, model.ctx)
+        zh = [sum(1 for x in cols if (x.zone_layer_mask >> k) & 1) for k in range(4)]
+        p.summary_text = Z["msg"]["sum_main"].format(chain_count=c.chain_count, sheet_count=c.sheet_count, collider_count=c.collider_count)
+        p.summary_zones = Z["msg"]["sum_zones"].format(z0=zh[0], z1=zh[1], z2=zh[2], z3=zh[3])
+        p.summary_diag = Z["msg"]["diag"].format(**rep)
+        p.summary_warn = Z["msg"]["warn_no_col"] if c.collider_count == 0 else _asset_warn(lib, model)
+        p.summary_ident = _ident_text(lib, model, p)
+        lines, rep = diag.details(lib, model, p)
+        p.details_text = "\n".join(lines)
+        p.summary_detect = diag.detection_text(p, rep)
+        n_warn = len(rep.get("warnings") or []) + len(sp.DECL_WARN)
+        if n_warn and not p.summary_warn:
+            p.summary_warn = Z["msg"]["warn_count"].format(n=n_warn)
+        p.ext_keys = ",".join(e["key"] for e in b.extensions(lib) if e["implemented"])
+        _populate_groups(lib, model, cb.object, p)
+        _populate_colliders(lib, model, p)
+        return Z["msg"]["analyzed"].format(**{k: getattr(c, k) for k in ("chain_count", "sheet_count", "collider_count", "skipped_chain_count")}) + "；" + p.summary_diag
+    finally:
+        model.close()
+
+def _connected_note(n):
+    return Z["msg"]["connected"].format(n=n) if n else ""
+
+def _preview(self, cb, p):
+    if pv.is_active():
+        pv.stop_preview()
+        return Z["msg"]["preview_off"]
+    c = pv.start_preview(cb, p)
+    cb.scene.frame_set(cb.scene.frame_current)
+    return Z["msg"]["preview_on"].format(chain_count=c.chain_count, sheet_count=c.sheet_count) + _connected_note(pv.connected_bones())
+
+def _reset(self, cb, p):
+    pv.request_reset()
+    return Z["msg"]["reset"]
+
+def _bake(self, cb, p):
+    pv.stop_preview()
+    res = bake.run_bake(cb, p)
+    return Z["msg"]["baked"].format(**res) + _connected_note(res["n_connected"])
+
+def _clear(self, cb, p):
+    act = cb.object.animation_data.action if cb.object.animation_data else None
+    names = list(act.get("miyura", ())) if act is not None else []
+    if not names:
+        return Z["msg"]["cleared"].format(n=0)
+    wanted, bag = {f'pose.bones["{n}"].rotation_quaternion' for n in names}, bake.fcurve_bag(cb.object, act)
+    wanted |= {f'pose.bones["{n}"].location' for n in sp.located_bones(act)}
+    for n in act.get("miyura_sheet", ()):  # a sheet bone must not keep the offset of the frame the timeline stands on
+        pb = cb.object.pose.bones.get(n)
+        if pb is not None:
+            pb.location = (0.0, 0.0, 0.0)
+    for fc in [f for f in bag if f.data_path in wanted]:
+        bag.remove(fc)
+    for item in act.get("miyura_mc", ()):
+        bone, _, j = item.partition("\t")
+        pb = cb.object.pose.bones.get(bone)
+        if pb is not None and int(j) < len(pb.constraints):
+            pb.constraints[int(j)].mute = False
+    for k in ("miyura", "miyura_loc", "miyura_mc", "miyura_sheet"):
+        act.pop(k, None)
+    return Z["msg"]["cleared"].format(n=len(names))
+
+def _export(self, cb, p):
+    return Z["msg"]["exported"].format(bytes=assets.export(cb, p, self.filepath, self.full, self.hex_f32))
+
+def _export_invoke(self, ctx, event):
+    self.filepath = "//" + (find_armature(ctx).name if find_armature(ctx) else "model") + ".miyura"
+    ctx.window_manager.fileselect_add(self)
+    return {"RUNNING_MODAL"}
+
+def _cut(self, cb, p):
+    f = cb.scene.frame_current
+    p.cut_frames = ",".join(sorted({*(str(x) for x in sp.cut_frames(p)), str(f)}, key=int))
+    return Z["msg"]["cut_added"].format(f=f)
+
+def _select_group_bones(self, cb, p):
+    if not (0 <= p.group_index < len(p.groups)):
+        raise ValueError(Z["msg"]["no_group"])
+    arm, wanted = cb.object, set(json.loads(p.groups[p.group_index].bones or "[]"))
+    if hasattr(bpy, "ops") and hasattr(bpy.ops, "object") and getattr(arm, "mode", "") != "POSE":
+        try:
+            bpy.context.view_layer.objects.active = arm
+            bpy.ops.object.mode_set(mode="POSE")
+        except Exception:
+            pass
+    n = 0
+    for b0 in arm.data.bones:
+        sel = b0.name in wanted
+        if hasattr(b0, "select"):
+            b0.select = sel
+        n += int(sel)
+    return Z["msg"]["sel_bones"].format(n=n)
+
+def _assign_group_preset(self, cb, p):
+    if not (0 <= p.group_index < len(p.groups)):
+        raise ValueError(Z["msg"]["no_group"])
+    ov = json.loads(p.preset_overrides) if (p.preset_overrides or "").strip() else {}
+    for r in sp.bone_names(p.groups[p.group_index].roots):
+        ov[r] = p.edit_preset
+    p.preset_overrides = json.dumps(ov, ensure_ascii=False)
+    _analyze(self, cb, p)
+    _refresh_live(cb, p)
+    return Z["msg"]["grp_preset"].format(preset=p.edit_preset)
+
+def _edit_sel_roots(self, cb, p, add_mode):
+    arm = cb.object
+    sel = [b0.name for b0 in arm.data.bones if getattr(b0, "select", False)]
+    if not sel and hasattr(bpy.context, "selected_pose_bones"):
+        sel = [pb.name for pb in (bpy.context.selected_pose_bones or ())]
+    if not sel:
+        raise ValueError(Z["msg"]["no_sel_bone"])
+    p.add_roots, p.skip_roots = _csv_toggle(p.add_roots, sel, add_mode), _csv_toggle(p.skip_roots, sel, not add_mode)
+    _analyze(self, cb, p)
+    _refresh_live(cb, p)
+    return Z["msg"]["added_roots" if add_mode else "skipped_roots"].format(names=",".join(sel[:5]))
+
+def _current_group(p):
+    if not (0 <= p.group_index < len(p.groups)):
+        raise ValueError(Z["msg"]["no_group"])
+    return p.groups[p.group_index]
+
+def _select_group_of(p, preset):
+    i = next((k for k, g in enumerate(p.groups) if g.preset == preset), -1)
+    if i >= 0:
+        p.group_index = i
+
+def _override_group(self, cb, p):
+    """Give the selected group its own copy of its preset ('<preset>@<root>') so it can be tuned apart from the others."""
+    g = _current_group(p)
+    if "@" in g.preset:
+        p.edit_preset = g.preset
+        return Z["msg"]["grp_override"].format(preset=g.preset)
+    doc, roots = _preset_doc(p), sp.bone_names(g.roots)
+    base = _preset_entry(doc, g.preset)
+    if base is None or not roots:
+        raise ValueError(Z["msg"]["no_group"])
+    name = f"{g.preset}@{roots[0]}"
+    if _preset_entry(doc, name) is None:
+        clone = json.loads(json.dumps(base))
+        clone["name"], clone["label"] = name, f"{base.get('label') or g.preset} · {roots[0]}"
+        doc["presets"].append(clone)
+    p.presets_json = json.dumps(doc, ensure_ascii=False)
+    ov = json.loads(p.preset_overrides) if (p.preset_overrides or "").strip() else {}
+    ov.update({r: name for r in roots})
+    p.preset_overrides = json.dumps(ov, ensure_ascii=False)
+    _analyze(self, cb, p)
+    _select_group_of(p, name)
+    p.edit_preset = name
+    _refresh_live(cb, p)
+    return Z["msg"]["grp_override"].format(preset=name)
+
+def _restore_group(self, cb, p):
+    """Drop the selected group's own preset copy; the group follows its shared preset again."""
+    g = _current_group(p)
+    name = g.preset
+    if "@" not in name:
+        return Z["msg"]["grp_restored"].format(preset=name)
+    ov = json.loads(p.preset_overrides) if (p.preset_overrides or "").strip() else {}
+    ov = {r: v for r, v in ov.items() if v != name}
+    p.preset_overrides = json.dumps(ov, ensure_ascii=False) if ov else ""
+    doc = _preset_doc(p)
+    doc["presets"] = [pr for pr in doc.get("presets", ()) if pr.get("name") != name]
+    p.presets_json = json.dumps(doc, ensure_ascii=False)
+    base = name.split("@", 1)[0]
+    p.edit_preset = base
+    _analyze(self, cb, p)
+    _select_group_of(p, base)
+    _refresh_live(cb, p)
+    return Z["msg"]["grp_restored"].format(preset=base)
+
+def validate_presets(lib, text):
+    """Strict Schema v2 check by the rig loader itself; raises RigError with the field path on failure."""
+    data = text.encode("utf-8") if isinstance(text, str) else text
+    ctx = b.P()
+    lib.create(b.by(ctx))
+    try:
+        lib.load_presets(ctx, data, len(data))
+        return lib.count("get_preset_count", ctx)
+    finally:
+        lib.destroy(ctx)
+
+def _import_presets(self, cb, p):
+    raw = b.read_bytes(bpy.path.abspath(self.filepath) if hasattr(bpy, "path") else self.filepath)
+    doc = json.loads(raw.decode("utf-8"))
+    n = validate_presets(b.load_lib(p.dll_path), raw)
+    names = {pr.get("name") for pr in doc.get("presets", ())}
+    p.presets_json = json.dumps(doc, ensure_ascii=False)
+    ov = json.loads(p.preset_overrides) if (p.preset_overrides or "").strip() else {}
+    ov = {r: v for r, v in ov.items() if v in names}
+    p.preset_overrides = json.dumps(ov, ensure_ascii=False) if ov else ""
+    if p.edit_preset not in names:
+        p.edit_preset = next(i[0] for i in _preset_items(p, None) if i[0] in names)
+    _load_preset_fields(p)
+    _refresh_live(cb, p)
+    return Z["msg"]["presets_imported"].format(n=n)
+
+def _export_presets(self, cb, p):
+    path = bpy.path.abspath(self.filepath) if hasattr(bpy, "path") else self.filepath
+    text = json.dumps(_preset_doc(p), ensure_ascii=False, indent=2) + "\n"
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    return Z["msg"]["presets_exported"].format(path=path)
+
+def _file_invoke(default_name):
+    def invoke(self, ctx, event):
+        if not self.filepath:
+            self.filepath = "//" + default_name
+        ctx.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+    return invoke
+
+def _restore_collider(self, cb, p):
+    if not (0 <= p.collider_index < len(p.colliders)):
+        raise ValueError(Z["msg"]["no_collider"])
+    it = p.colliders[p.collider_index]
+    key = (it.bone_a, it.bone_b, it.zone)  # read before re-analysis rebuilds the collection
+    rows = [o for o in sp.collider_overrides(p) if (o["a"], o["b"], int(o["zone"])) != key]
+    p.collider_overrides = json.dumps(rows, ensure_ascii=False) if rows else ""
+    _analyze(self, cb, p)
+    _refresh_live(cb, p)
+    return Z["msg"]["collider_restored"]
+
+def _restore_all_colliders(self, cb, p):
+    p.collider_overrides = ""
+    _analyze(self, cb, p)
+    _refresh_live(cb, p)
+    return Z["msg"]["colliders_restored"]
+
+def _write_preset(p):
+    doc = _preset_doc(p)
+    pr = _preset_entry(doc, p.edit_preset)
+    if pr is None:
+        raise ValueError(p.edit_preset)
+    kind = str(pr.get("solver_kind", ""))
+    if kind.startswith("cloth_sheet."):
+        pr["fabric_tier"] = p.fabric
+        sh = pr.setdefault("sheet", {})
+        sh.update(xpbd_iterations=int(p.ed_iters), thickness_m=round(float(p.ed_thick), 5), surface_friction=round(float(p.ed_fric), 4),
+                  wind_response=round(float(p.ed_wind), 4), collision_margin_m=round(float(p.ed_margin), 5),
+                  auto_warp_subdiv=bool(p.ed_auto_warp), edge_anti_curl=bool(p.ed_anti_curl))
+        for c, tv in zip(_COMP, tier_compliance(p, p.fabric)):  # only values that differ from the tier are written
+            v = float(getattr(p, "ed_" + c))
+            if abs(v - tv) > 1e-4 * max(tv, 1e-12):
+                sh[c + "_compliance"] = float(f"{v:.6g}")
+            else:
+                sh.pop(c + "_compliance", None)
+    else:
+        if kind == "chain.soft_ribbon":
+            pr["fabric_tier"] = p.fabric
+        pr.setdefault("chain", {}).update(stiffness_rate=round(float(p.ed_stiff), 4), damping_rate=round(float(p.ed_damp), 4),
+                                          gravity_scale=round(float(p.ed_grav), 4), wind_response=round(float(p.ed_wind), 4),
+                                          aero_drag=round(float(p.ed_drag), 4), wetness=round(float(p.ed_wet), 4),
+                                          collision_margin_m=round(float(p.ed_margin), 5))
+        pr["chain"]["angle_limit_softness"] = round(float(p.ed_soft), 4)
+        nd = pr.setdefault("nodes", {})
+        nd.update(mass_kg=round(float(p.ed_mass), 5), radius_m=round(float(p.ed_rad), 5))
+        n = min(max(int(p.ed_curve_n), 2), 5)  # evenly spaced keys, root .. tip
+        vals = [float(p.ed_smul_root), *(float(x) for x in list(p.ed_smul_mid)[:n - 2]), float(p.ed_smul_tip)]
+        sm = {"keys": [[round(i / (n - 1), 4), round(v, 4)] for i, v in enumerate(vals)]}
+        sm["keys"][-1][0] = 1
+        sm["keys"][0][0] = 0
+        nd["stiffness_mul"], nd["damping_mul"] = sm, sm  # same keys keep zeta uniform along the chain
+        if p.ed_cone_asym and max(p.ed_cone4) > 0.0:
+            nd["cone_limit_rad"] = [round(float(x), 4) for x in p.ed_cone4]  # +X, -X, +Z, -Z
+        else:
+            nd.update(cone_limit_rad=round(float(p.ed_cone), 4)) if p.ed_cone > 0.0 else nd.pop("cone_limit_rad", None)
+    pr[("sheet" if kind.startswith("cloth_sheet.") else "chain")].update(
+        root_linear_inertia_scale=round(float(p.ed_lin), 4), root_angular_inertia_scale=round(float(p.ed_ang), 4))
+    p.presets_json = json.dumps(doc, ensure_ascii=False)
+
+def _apply_preset_edit(self, cb, p):
+    _write_preset(p)
+    _refresh_live(cb, p)
+    return Z["msg"]["preset_saved"].format(preset=p.edit_preset)
+
+def _load_tier_compliance(self, cb, p):
+    global _BUSY
+    _BUSY = True
+    try:
+        for c, v in zip(_COMP, tier_compliance(p, p.fabric)):
+            setattr(p, "ed_" + c, v)
+    finally:
+        _BUSY = False
+    _write_preset(p)
+    _refresh_live(cb, p)
+    return Z["msg"]["tier_loaded"].format(tier=p.fabric)
+
+def _reset_presets(self, cb, p):
+    p.presets_json, p.preset_overrides = "", ""
+    _load_preset_fields(p)
+    _refresh_live(cb, p)
+    return Z["msg"]["preset_reset"]
+
+def _need_preview():
+    if not pv.is_active():
+        raise ValueError(Z["msg"]["need_preview"])
+
+def _warmup_now(self, cb, p):
+    _need_preview()
+    pv.warmup_now(p.warmup_now_steps)
+    return Z["msg"]["warmed"].format(n=p.warmup_now_steps)
+
+def _save_state(self, cb, p):
+    _need_preview()
+    return Z["msg"]["state_saved"].format(n=pv.save_state())
+
+def _restore_state(self, cb, p):
+    _need_preview()
+    pv.restore_state()
+    return Z["msg"]["state_restored"]
+
+def _play_every_frame(self, cb, p):
+    cb.scene.sync_mode = "NONE"
+    return Z["msg"]["sync_fixed"]
+
+def _with_model(cb, p, fn):
+    lib = b.load_lib(p.dll_path)
+    model = sp.build_pipeline(lib, cb.object, p)
+    try:
+        return fn(lib, model)
+    finally:
+        model.close()
+
+def _disable_colliders(zone_bit):
+    def run(self, cb, p):
+        def fit(lib, model):
+            rows = list(sp.collider_overrides(p))
+            n = 0
+            for c in lib.rows("get_diag_colliders", b.DiagCollider, model.ctx):
+                if c.source_kind > 1 or not sp.overridable(c.zone_layer_mask) or (zone_bit and not c.zone_layer_mask & zone_bit):
+                    continue  # native primitives are removed from their own list; only the fitted ones are switched off
+                key = (model.sk.names[c.bone_a], model.sk.names[c.bone_b] if c.bone_b >= 0 else "", int(c.zone_layer_mask))
+                rows = [o for o in rows if (o["a"], o["b"], int(o["zone"])) != key]
+                rows.append({"a": key[0], "b": key[1], "zone": key[2], "off": True, "r": None, "m": None})
+                n += 1
+            p.collider_overrides = json.dumps(rows, ensure_ascii=False) if rows else ""
+            return n
+        n = _with_model(cb, p, fit)
+        _refresh_live(bpy.context, p)
+        return Z["msg"]["colliders_off"].format(n=n)
+    return run
+
+def _suggest_x2(self, cb, p):
+    def run(lib, model):
+        o = b.new(b.X2SuggestOptions)
+        o.flags, o.stiffness, o.max_stretch_ratio = 1, 1.0, 1.1
+        n = b.Z(0)
+        lib.suggest_x2_links(model.ctx, b.by(o), None, 0, b.by(n), ok=(b.OK, b.ERR_BUFFER_TOO_SMALL))
+        out = (b.X2Link * max(1, n.value))()
+        if n.value:
+            lib.suggest_x2_links(model.ctx, b.by(o), out, n.value, b.by(n))
+        roots = [model.sk.names[ci.root_bone] for ci in model.chains]
+        return [{"a": roots[l.chain_a], "b": roots[l.chain_b], "d": int(l.first_depth), "n": int(l.pair_count),
+                 "k": round(float(l.stiffness), 6), "s": round(float(l.max_stretch_ratio), 6)} for l in list(out)[: n.value]]
+    links = _with_model(cb, p, run)
+    decl.jstore(p, "x2_links", links)
+    _refresh_live(bpy.context, p)
+    return Z["msg"]["x2_suggested"].format(n=len(links))
+
+def _link_selected(self, cb, p):
+    """X2 link between the two chains the selected pose bones belong to."""
+    sel = {pb.name for pb in cb.object.pose.bones if getattr(pb.bone, "select", False)}
+    def run(lib, model):
+        hit = []
+        for i, ci in enumerate(model.chains):
+            names = [model.sk.names[k] for k in lib.u32s("get_chain_bones", model.ctx, i)]
+            if sel & set(names):
+                hit.append((model.sk.names[ci.root_bone], int(ci.node_count)))
+        return hit
+    hit = _with_model(cb, p, run)
+    if len(hit) != 2:
+        raise ValueError(Z["msg"]["x2_need_two"])
+    links = decl.jload(p, "x2_links", [])
+    links.append({"a": hit[0][0], "b": hit[1][0], "d": 1, "n": max(1, min(hit[0][1], hit[1][1]) - 1), "k": 1.0, "s": 1.1})
+    decl.jstore(p, "x2_links", links)
+    _refresh_live(bpy.context, p)
+    return Z["msg"]["x2_linked"].format(a=hit[0][0], b=hit[1][0])
+
+def _clear_x2(self, cb, p):
+    p.x2_links = ""
+    _refresh_live(bpy.context, p)
+    return Z["msg"]["x2_cleared"]
+
+def _suggest_refs(self, cb, p):
+    """Fill the reference bones from the rig's suggestion; kept only if the build accepts them (preset blend_weight > 0)."""
+    def run(lib, model):
+        n = b.Z(0)
+        lib.suggest_chain_reference_bones(model.ctx, None, 0, b.by(n), ok=(b.OK, b.ERR_BUFFER_TOO_SMALL))
+        arr = (b.I * max(1, n.value))()
+        if n.value:
+            lib.suggest_chain_reference_bones(model.ctx, arr, n.value, b.by(n))
+        return {model.sk.names[model.chains[i].root_bone]: model.sk.names[arr[i]] for i in range(min(n.value, len(model.chains))) if arr[i] >= 0}
+    before = p.ref_bones
+    refs = _with_model(cb, p, run)
+    decl.jstore(p, "ref_bones", refs)
+    try:
+        _with_model(cb, p, lambda lib, model: None)
+    except b.RigError as e:
+        p.ref_bones = before
+        raise ValueError(Z["msg"]["refs_refused"].format(e=sp.read_error(e)))
+    _refresh_live(bpy.context, p)
+    return Z["msg"]["refs_suggested"].format(n=len(refs))
+
+def _ref_active(self, cb, p):
+    g = _current_group(p)
+    act = getattr(getattr(cb.object.data, "bones", None), "active", None)
+    if act is None:
+        raise ValueError(Z["msg"]["no_sel_bone"])
+    g.ref_bone = act.name
+    return Z["msg"]["ref_set"].format(bone=act.name)
+
+def _ext_auto(self, cb, p):
+    decl.reset_extensions(p)
+    global _BUSY
+    _BUSY = True
+    try:
+        for k in ("ext_x2", "ext_x5", "ext_x9", "ext_x12"):
+            setattr(p, k, "auto")
+        for k in _EXT_FIELDS:
+            setattr(p, k, 0)
+    finally:
+        _BUSY = False
+    _refresh_live(bpy.context, p)
+    return Z["msg"]["ext_auto"]
+
+def _add_native(self, cb, p):
+    names = [o.name for o in bpy.context.selected_objects if o.type in ("EMPTY", "MESH") and o != cb.object]
+    if not names:
+        raise ValueError(Z["msg"]["no_native"])
+    cur = sp.names_of(p.native_objects)
+    p.native_objects = ",".join(cur + [n for n in names if n not in cur])
+    return Z["msg"]["native_added"].format(n=len(names))
+
+def _clear_native(self, cb, p):
+    p.native_objects = ""
+    return Z["msg"]["native_cleared"]
+
+def _migrate_legacy(self, cb, p):
+    lines = legacy.migrate_scene(cb, p)
+    p.details_text = "\n".join(lines)
+    p.legacy_found = ", ".join(legacy.detect(p))
+    print("Miyura 0.1.1 migration\n" + p.details_text, flush=True)
+    return Z["msg"]["legacy_migrated"].format(n=len(lines))
+
+def _details(self, cb, p):
+    def run(lib, model):
+        lines, _ = diag.details(lib, model, p)
+        return lines
+    lines = _with_model(cb, p, run)
+    p.details_text = "\n".join(lines)
+    print("Miyura diagnostics\n" + p.details_text, flush=True)
+    return Z["msg"]["details"].format(n=len(lines))
+
+def _export_diag(self, cb, p):
+    path = bpy.path.abspath(p.diag_file) if (p.diag_file or "").strip() else ""
+    if not path:
+        raise ValueError(Z["msg"]["no_diag_file"])
+    def run(lib, model):
+        lines, rep = diag.details(lib, model, p)
+        return lines, rep
+    lines, rep = _with_model(cb, p, run)
+    p.details_text = "\n".join(lines)
+    base = path[:-4] if path.lower().endswith(".txt") else path
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(p.details_text + "\n")
+    with open(base + ".report.json", "w", encoding="utf-8", newline="\n") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    return Z["msg"]["diag_exported"].format(path=path)
+
+Export = _op("miyura.export_asset", Z["btn"]["export"], _export)
+Export.__annotations__ = {"filepath": P.StringProperty(subtype="FILE_PATH"),
+                          "full": P.BoolProperty(name=Z["props_export"]["full"][0], description=Z["props_export"]["full"][1], default=False),
+                          "hex_f32": P.BoolProperty(name=Z["props_export"]["hex_f32"][0], description=Z["props_export"]["hex_f32"][1], default=False)}
+Export.invoke = _export_invoke
+_FILE_ANN = {"filepath": P.StringProperty(subtype="FILE_PATH"), "filter_glob": P.StringProperty(default="*.json", options={"HIDDEN"})}
+ImportPresets = _op("miyura.import_presets", Z["btn"]["import_presets"], _import_presets)
+ExportPresets = _op("miyura.export_presets", Z["btn"]["export_presets"], _export_presets)
+for _c in (ImportPresets, ExportPresets):
+    _c.__annotations__ = dict(_FILE_ANN)
+    _c.invoke = _file_invoke("miyura_presets.json")
+OPERATORS = [
+    _op("miyura.analyze", Z["btn"]["analyze"], _analyze), _op("miyura.preview", Z["btn"]["preview"], _preview),
+    _op("miyura.reset", Z["btn"]["reset"], _reset), _op("miyura.bake", Z["btn"]["bake"], _bake),
+    _op("miyura.clear_bake", Z["btn"]["clear"], _clear), Export, _op("miyura.mark_cut", Z["btn"]["cut"], _cut),
+    _op("miyura.select_group_bones", Z["btn"]["sel_grp"], _select_group_bones),
+    _op("miyura.assign_group_preset", Z["btn"]["set_grp_preset"], _assign_group_preset),
+    _op("miyura.add_selected_root", Z["btn"]["add_sel"], lambda s, cb, p: _edit_sel_roots(s, cb, p, True)),
+    _op("miyura.skip_selected_root", Z["btn"]["skip_sel"], lambda s, cb, p: _edit_sel_roots(s, cb, p, False)),
+    _op("miyura.apply_preset_edit", Z["btn"]["apply_preset"], _apply_preset_edit),
+    _op("miyura.reset_presets", Z["btn"]["reset_preset"], _reset_presets),
+    _op("miyura.override_group", Z["btn"]["override_grp"], _override_group),
+    _op("miyura.load_tier_compliance", Z["btn"]["load_tier"], _load_tier_compliance),
+    _op("miyura.restore_collider", Z["btn"]["restore_col"], _restore_collider),
+    _op("miyura.restore_all_colliders", Z["btn"]["restore_all_col"], _restore_all_colliders),
+    _op("miyura.restore_group", Z["btn"]["restore_grp"], _restore_group),
+    _op("miyura.warmup_now", Z["btn"]["warmup_now"], _warmup_now), _op("miyura.save_state", Z["btn"]["save_state"], _save_state),
+    _op("miyura.restore_state", Z["btn"]["restore_state"], _restore_state),
+    _op("miyura.play_every_frame", Z["btn"]["play_every_frame"], _play_every_frame),
+    _op("miyura.disable_all_colliders", Z["btn"]["disable_all_col"], _disable_colliders(0)),
+    *[_op(f"miyura.disable_zone_{k}", Z["btn"]["disable_zone"].format(zone=_ZONES[k]), _disable_colliders(1 << k)) for k in range(4)],
+    _op("miyura.suggest_x2", Z["btn"]["suggest_x2"], _suggest_x2), _op("miyura.link_selected_x2", Z["btn"]["link_x2"], _link_selected),
+    _op("miyura.clear_x2", Z["btn"]["clear_x2"], _clear_x2), _op("miyura.suggest_refs", Z["btn"]["suggest_refs"], _suggest_refs),
+    _op("miyura.ref_active_bone", Z["btn"]["ref_active"], _ref_active), _op("miyura.ext_auto", Z["btn"]["ext_auto"], _ext_auto),
+    _op("miyura.add_native_objects", Z["btn"]["add_native"], _add_native), _op("miyura.clear_native_objects", Z["btn"]["clear_native"], _clear_native),
+    _op("miyura.details", Z["btn"]["details"], _details), _op("miyura.migrate_legacy", Z["btn"]["migrate_legacy"], _migrate_legacy), _op("miyura.export_diag", Z["btn"]["export_diag"], _export_diag),
+    ImportPresets, ExportPresets,
+]
+
+def _sec_box(lay, p, prop_name, title=None, force_open=False):
+    box, on = lay.box(), bool(getattr(p, prop_name)) or force_open
+    box.row(align=True).prop(p, prop_name, text=title or Z["props"][prop_name][2], icon="TRIA_DOWN" if on else "TRIA_RIGHT", emboss=False)
+    if not on:
+        return None
+    col = box.column(align=True)
+    col.use_property_split, col.use_property_decorate = True, False
+    return col
+
+class MIYURA_PT_main(bpy.types.Panel):
+    bl_label, bl_idname = Z["title"], "MIYURA_PT_main"
+    bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", "Miyura"
+
+    def draw(self, ctx):
+        lay, p = self.layout, ctx.scene.miyura
+        top = lay.row(align=True)
+        top.operator("miyura.analyze", icon="VIEWZOOM")
+        top.operator("miyura.preview", text=Z["btn"]["stop"] if pv.is_active() else Z["btn"]["preview"], icon="PAUSE" if pv.is_active() else "PLAY")
+        lay.prop(p, "pro_mode", toggle=True, icon="TOOL_SETTINGS")
+        self._status(lay, ctx, p)
+        if p.legacy_found:
+            lbox = lay.box()
+            lbox.label(text=Z["status"]["legacy_found"].format(what=p.legacy_found), icon="ERROR")
+            lbox.label(text=Z["status"]["legacy_hint"], icon="INFO")
+            lbox.operator("miyura.migrate_legacy", icon="FILE_REFRESH")
+        sbox = lay.box()
+        sbox.label(text=Z["sec"]["summary"], icon="ARMATURE_DATA")
+        if p.summary_text:
+            for t in (p.summary_text, p.summary_zones, p.summary_diag, p.summary_detect, p.summary_ident):
+                if t:
+                    sbox.label(text=t)
+            if p.summary_warn:
+                sbox.label(text=p.summary_warn, icon="ERROR")
+        else:
+            sbox.label(text=Z["status"]["not_analyzed"], icon="INFO")
+        if len(p.groups) > 0:
+            self._groups(lay, p)
+        if p.pro_mode:
+            self._pro(lay, p)
+        else:
+            self._simple(lay, p)
+        ecol = _sec_box(lay, p, "show_env", force_open=(p.ground_plane or p.wind_on))
+        if ecol is not None:
+            ecol.prop(p, "ground_plane")
+            if p.ground_plane:
+                for k in ("ground_z", "ground_margin", "ground_fric", "ground_rest") if p.pro_mode else ("ground_z",):
+                    ecol.prop(p, k)
+            ecol.prop(p, "wind_on")
+            if p.wind_on:
+                for k in ("wind", "wind_gust", "wind_gust_freq") if p.pro_mode else ("wind",):
+                    ecol.prop(p, k)
+        bcol = _sec_box(lay, p, "show_bake")
+        if bcol is not None:
+            if p.pro_mode:
+                bcol.prop(p, "bake_loc")
+                bcol.prop(p, "mute_cons")
+            br = bcol.row(align=True)
+            br.operator("miyura.bake", icon="ACTION")
+            br.operator("miyura.clear_bake", icon="TRASH")
+            if p.pro_mode:
+                bcol.prop(p, "asset_on")
+                if p.asset_on:
+                    bcol.prop(p, "asset_path")
+                bcol.operator("miyura.export_asset", icon="EXPORT")
+        if p.pro_mode:
+            self._native(lay, p)
+            self._extensions(lay, p)
+        self._details(lay, p)
+        if p.pro_mode:
+            acol = _sec_box(lay, p, "show_advanced", Z["sec"]["adv_custom" if (p.dll_path or "").strip() else "adv_builtin"])
+            if acol is not None:
+                acol.label(text=Z["sec"]["cfg_custom" if (p.presets_json or "").strip() else "cfg_builtin"], icon="PRESET")
+                fr = acol.row(align=True)
+                fr.operator("miyura.import_presets", icon="IMPORT")
+                fr.operator("miyura.export_presets", icon="EXPORT")
+                for k in ("dll_path", "add_roots", "skip_roots", "no_collision"):
+                    acol.prop(p, k)
+        for w in sp.VRM_WARN[:3]:
+            lay.label(text=w, icon="INFO")
+
+    def _status(self, lay, ctx, p):
+        """Status bar (A8): preview, pause, last statistics, baked bones, timeline warning, last failure."""
+        if pv.is_active():
+            n = pv.counts() or (0, 0)
+            row = lay.row(align=True)
+            row.label(text=Z["status"]["running_n"].format(ms=pv.last_ms(), c=n[0], s=n[1]), icon="TIME")
+            row.prop(p, "pause_sim", text="", icon="PAUSE" if not p.pause_sim else "PLAY")
+            if getattr(ctx.scene, "sync_mode", "NONE") != "NONE":
+                r = lay.row(align=True)
+                r.label(text=Z["status"]["sync_warn"], icon="ERROR")
+                r.operator("miyura.play_every_frame", text="", icon="CHECKMARK")
+            if p.collect_stats and pv.last_stats():
+                lay.label(text=sp.stats_text(pv.last_stats()), icon="INFO")
+        arm = find_armature(ctx)
+        act = arm.animation_data.action if arm is not None and arm.animation_data else None
+        if act is not None and act.get("miyura"):
+            lay.label(text=Z["status"]["baked"].format(n=len(act["miyura"])), icon="ACTION")
+        if pv.last_error():
+            lay.label(text=Z["status"]["error"].format(e=pv.last_error()), icon="ERROR")
+
+    def _native(self, lay, p):
+        col = _sec_box(lay, p, "show_native")
+        if col is None:
+            return
+        for k in ("collider_source", "use_pmx", "world_up"):
+            col.prop(p, k)
+        if p.use_vrm:
+            col.prop(p, "vrm_colliders")
+        col.prop(p, "native_objects")
+        r = col.row(align=True)
+        r.operator("miyura.add_native_objects", icon="ADD")
+        r.operator("miyura.clear_native_objects", icon="X")
+
+    def _extensions(self, lay, p):
+        col = _sec_box(lay, p, "show_ext")
+        if col is None:
+            return
+        keys = sp.names_of(p.ext_keys) or ["x2", "x5", "x9", "x12"]
+        for k in keys:
+            if hasattr(p, "ext_" + k):
+                col.prop(p, "ext_" + k)
+        for k in ("x2_iters", "x9_iters", "x9_repulsion", "nominal_dt"):
+            col.prop(p, k)
+        n_links, n_refs = len(decl.jload(p, "x2_links", [])), len(decl.jload(p, "ref_bones", {}))
+        col.label(text=Z["status"]["ext_decl"].format(links=n_links, refs=n_refs), icon="LINKED")
+        r = col.row(align=True)
+        r.operator("miyura.suggest_x2", icon="AUTO")
+        r.operator("miyura.link_selected_x2", icon="ADD")
+        r.operator("miyura.clear_x2", icon="X")
+        col.operator("miyura.suggest_refs", icon="BONE_DATA")
+        if decl.customized(p):
+            col.label(text=Z["status"]["customized"], icon="MODIFIER")
+        col.operator("miyura.ext_auto", icon="LOOP_BACK")
+        shown = [t for t in p.details_text.split("\n") if t.startswith(("扩展", "X2 ", "X5 ", "X9 ", "X12 "))]
+        for t in shown[:12]:
+            col.label(text=t)
+        if len(shown) > 12:
+            col.label(text=Z["status"]["more"].format(n=len(shown) - 12))
+
+    def _details(self, lay, p):
+        col = _sec_box(lay, p, "show_details")
+        if col is None:
+            return
+        r = col.row(align=True)
+        r.operator("miyura.details", icon="VIEWZOOM")
+        r.operator("miyura.export_diag", icon="EXPORT")
+        col.prop(p, "diag_file")
+        lines = [t for t in p.details_text.split("\n") if t] if p.details_text else []
+        for t in lines[:30]:
+            col.label(text=t, icon="ERROR" if t.startswith(("告警", "未找到")) else "NONE")
+        if len(lines) > 30:
+            col.label(text=Z["status"]["more"].format(n=len(lines) - 30))
+
+    def _groups(self, lay, p):
+        gbox = lay.box()
+        gbox.label(text=Z["sec"]["groups"], icon="OUTLINER_OB_ARMATURE")
+        gbox.template_list("MIYURA_UL_groups", "", p, "groups", p, "group_index", rows=5)
+        if 0 <= p.group_index < len(p.groups):
+            g = p.groups[p.group_index]
+            if g.info:
+                gbox.label(text=g.info, icon="PREFERENCES")
+            r1 = gbox.row(align=True)
+            r1.prop(g, "collision")
+            r1.prop(p, "highlight_group")
+            if p.pro_mode:
+                gbox.operator("miyura.select_group_bones", icon="RESTRICT_SELECT_OFF")
+            r2 = gbox.row(align=True)
+            r2.prop(p, "edit_preset", text="")
+            r2.operator("miyura.assign_group_preset")
+            gbox.operator("miyura.restore_group" if "@" in g.preset else "miyura.override_group",
+                          icon="LOOP_BACK" if "@" in g.preset else "DUPLICATE")
+        if p.pro_mode and 0 <= p.group_index < len(p.groups):
+            g = p.groups[p.group_index]
+            if g.status:
+                gbox.label(text=g.status, icon="CHECKMARK")
+            r = gbox.row(align=True)
+            r.prop(g, "ref_bone")
+            r.operator("miyura.ref_active_bone", text="", icon="EYEDROPPER")
+            gbox.prop(g, "use_zones")
+            if g.use_zones:
+                zr = gbox.row(align=True)
+                for k in ("z_head", "z_torso", "z_uarm", "z_fhand"):
+                    zr.prop(g, k, toggle=True)
+            if not g.is_sheet:
+                gbox.prop(g, "excl_nodes")
+        if p.pro_mode:
+            r3 = gbox.row(align=True)
+            r3.operator("miyura.add_selected_root", icon="ADD")
+            r3.operator("miyura.skip_selected_root", icon="REMOVE")
+
+    def _simple(self, lay, p):
+        box = lay.box()
+        box.label(text=Z["sec"]["simple"], icon="MOD_PHYSICS")
+        col = box.column(align=True)
+        if p.edit_preset in ("skirt", "cape"):
+            col.prop(p, "fabric")
+            col.label(text=Z["status"]["cloth_retreat" if _on_chains(p) else "cloth_simple"], icon="INFO")
+            return
+        custom = set(sp.names_of(p.simple_custom))
+        for k in ("s_soft", "s_settle", "s_float", "s_swing"):
+            row = col.row(align=True)
+            row.prop(p, k)
+            if k in custom:
+                row.label(text=Z["status"]["customized"], icon="MODIFIER")
+        if p.edit_preset in ("ribbon", "cloth_strip"):
+            col.prop(p, "fabric")
+        col.operator("miyura.reset_presets", icon="LOOP_BACK")
+
+    def _pro(self, lay, p):
+        pcol = _sec_box(lay, p, "show_preset_edit")
+        if pcol is not None:
+            pcol.prop(p, "edit_preset")
+            is_cloth = p.edit_preset in ("skirt", "cape")
+            if is_cloth or p.edit_preset in ("ribbon", "cloth_strip"):
+                pcol.prop(p, "fabric")
+            curve = ("ed_curve_n", "ed_smul_root", *(("ed_smul_mid",) if p.ed_curve_n > 2 else ()), "ed_smul_tip")
+            cone = ("ed_cone_asym", "ed_cone4" if p.ed_cone_asym else "ed_cone", "ed_soft")
+            retreated = is_cloth and _on_chains(p)
+            if retreated:
+                pcol.label(text=Z["status"]["cloth_retreat"], icon="INFO")
+                pcol.label(text=Z["status"]["cloth_retreat_grey"])
+            for k in (("ed_iters", "ed_thick", "ed_fric", "ed_wind", "ed_margin", "ed_auto_warp", "ed_anti_curl", "ed_lin", "ed_ang",
+                       "ed_warp", "ed_weft", "ed_shear", "ed_bend") if is_cloth else
+                      ("ed_stiff", "ed_zeta", "ed_damp", *curve, "ed_grav", *cone, "ed_lin", "ed_ang",
+                       "ed_mass", "ed_rad", "ed_margin", "ed_wind", "ed_drag", "ed_wet")):
+                row = pcol.row(align=True)
+                row.active = not retreated or k in ("ed_thick", "ed_wind", "ed_lin", "ed_ang")  # what a chain can use (retreat.cpp)
+                row.prop(p, k)
+            if is_cloth:
+                pcol.operator("miyura.load_tier_compliance", icon="IMPORT")
+            if not is_cloth:
+                w = max(p.ed_stiff, 1e-6)
+                pcol.label(text=Z["status"]["readout"].format(T=2.0 * 3.141592653589793 / w, w=w, z=p.ed_zeta, l=p.ed_damp), icon="DRIVER")
+                pcol.label(text=Z["status"]["readout_ends"].format(wr=w * p.ed_smul_root, wt=w * p.ed_smul_tip))
+            pcol.label(text=Z["status"]["live_edit"], icon="INFO")
+            pcol.operator("miyura.reset_presets", icon="LOOP_BACK")
+        if len(p.colliders) > 0:
+            ccol = _sec_box(lay, p, "show_colliders")
+            if ccol is not None:
+                ccol.template_list("MIYURA_UL_colliders", "", p, "colliders", p, "collider_index", rows=6)
+                if 0 <= p.collider_index < len(p.colliders):
+                    it = p.colliders[p.collider_index]
+                    ccol.label(text=Z["status"]["collider_fit"].format(fit=it.fit, m=it.margin), icon="INFO")
+                    ccol.prop(it, "enabled")
+                    for flag, val in (("use_r", "r"), ("use_m", "m")):
+                        row = ccol.row(align=True)
+                        row.prop(it, flag)
+                        if getattr(it, flag):
+                            row.prop(it, val)
+                    ccol.operator("miyura.restore_collider", icon="LOOP_BACK")
+                off = sum(1 for c in p.colliders if not c.enabled)
+                ccol.label(text=Z["status"]["colliders_state"].format(on=len(p.colliders) - off, off=off), icon="INFO")
+                ccol.operator("miyura.disable_all_colliders", icon="HIDE_ON")
+                zr = ccol.row(align=True)
+                for k in range(4):
+                    zr.operator(f"miyura.disable_zone_{k}", text=_ZONES[k])
+                ccol.operator("miyura.restore_all_colliders", icon="FILE_REFRESH")
+        rcol = _sec_box(lay, p, "show_rig_opts")
+        if rcol is not None:
+            for k in ("strip_names", "mesh_fit", "disable_pushout", "disable_sheets", "show_debug", "use_vrm"):
+                rcol.prop(p, k)
+            if p.use_vrm:
+                rcol.prop(p, "vrm_path")
+        fcol = _sec_box(lay, p, "show_flow")
+        if fcol is not None:
+            for k in ("time_policy", "substeps", "time_scale", "max_dt_clamp", "lin_inertia", "ang_inertia", "warmup_steps", "cut_frames"):
+                fcol.prop(p, k)
+            fr = fcol.row(align=True)
+            fr.operator("miyura.mark_cut", icon="MARKER_HLT")
+            fr.operator("miyura.reset", icon="FILE_REFRESH")
+            # A7: warm-up apart from reset, pause, move cancel; A10: snapshot of the preview state; A2: statistics
+            wr = fcol.row(align=True)
+            wr.prop(p, "warmup_now_steps")
+            wr.operator("miyura.warmup_now", icon="FORCE_HARMONIC")
+            fcol.prop(p, "pause_sim")
+            fcol.prop(p, "move_cancel_on")
+            if p.move_cancel_on:
+                fcol.prop(p, "move_cancel")
+            fcol.prop(p, "collect_stats")
+            sr = fcol.row(align=True)
+            sr.operator("miyura.save_state", icon="FILE_TICK")
+            sr.operator("miyura.restore_state", icon="RECOVER_LAST")
+
+# Blender frees handlers that are not persistent on every file load: without the mark the 0.1.1 detection and the preview
+# stop would run for the first file only
+_persistent = getattr(getattr(getattr(bpy, "app", None), "handlers", None), "persistent", lambda f: f)
+
+
+@_persistent
+def _on_load(*_):
+    pv.stop_preview()
+    diag.disable_overlay()
+    _disable_highlight()
+
+@_persistent
+def _after_load(*_):
+    """Detect 0.1.1 data in the opened file and say so in the panel; nothing is converted here."""
+    for sc in getattr(bpy.data, "scenes", ()) or ():
+        p = getattr(sc, "miyura", None)
+        if p is not None:
+            try:
+                p.legacy_found = ", ".join(legacy.detect(p))
+            except Exception:
+                p.legacy_found = ""
+
+CLASSES = [MiyuraColliderItem, MiyuraGroupItem, MiyuraProps, MIYURA_UL_groups, MIYURA_UL_colliders, *OPERATORS, MIYURA_PT_main]
+
 def register():
- for c in _CL:_bu.register_class(c)
- setattr(_SC,"miyura",_P.PointerProperty(type=MiyuraProps));_hl_on()
- if (lp:=getattr(bpy.app.handlers,"load_pre",None)) is not None and _on_load not in lp:lp.append(_on_load)
+    for c in CLASSES:
+        bpy.utils.register_class(c)
+    bpy.types.Scene.miyura = P.PointerProperty(type=MiyuraProps)
+    if _on_load not in bpy.app.handlers.load_pre:
+        bpy.app.handlers.load_pre.append(_on_load)
+    post = getattr(bpy.app.handlers, "load_post", None)
+    if post is not None and _after_load not in post:
+        post.append(_after_load)
+
 def unregister():
- if (lp:=getattr(bpy.app.handlers,"load_pre",None)) is not None and _on_load in lp:lp.remove(_on_load)
- _hl_off();pv.stop_preview();hasattr(_SC,"miyura") and delattr(_SC,"miyura")
- for c in reversed(_CL):_bu.unregister_class(c)
+    _on_load()
+    if _on_load in bpy.app.handlers.load_pre:
+        bpy.app.handlers.load_pre.remove(_on_load)
+    post = getattr(bpy.app.handlers, "load_post", None)
+    if post is not None and _after_load in post:
+        post.remove(_after_load)
+    del bpy.types.Scene.miyura
+    for c in reversed(CLASSES):
+        bpy.utils.unregister_class(c)

@@ -2,116 +2,105 @@
 
 # Miyura
 
-Miyura は、髪、スカート、アクセサリーなどのボーンチェーンを対象にした、キャラクター二次運動の決定論的ソルバーです。同じ入力に対してビット単位で同じ出力を返します。MSVC ビルドと clang-cl ビルドの間でも、状態を保存して復元したあとでも一致します。
+3D キャラクターの髪やスカートを揺らす物理エンジンです。Blender アドオンと Unreal Engine 5 プラグインがあり、C ライブラリとしても使えます。
 
-ステータス：開発プレビュー。開発は継続中で、今後もリリースを予定しています。C ABI、アセット形式、数値出力はリリース間で変わることがあります。
+> [!NOTE]
+> 開発中です。API、ファイル形式、揺れ方はバージョンによって変わることがあります。大きな動きではまだ貫通します。
 
-## 決定性
+![Soyogi-Chan が走ってきて止まり、一回転する。髪とスカートが一緒に揺れる](assets/miyura_demo.gif)
 
-- 厳密な浮動小数点：`/fp:precise`、fast-math なし、FMA への縮約なし。`no_fma_instructions` テストが `dumpbin` で両方の DLL を検査します。
-- 超越関数は C ランタイムのものを使わず、ライブラリ内で実装しています。
-- ソルバーは未初期化メモリ、ハッシュテーブルの順序、ポインタ値、時計、乱数、スレッドのスケジューリングに依存しません。
-- インスタンスの状態はすべて一つの連続したメモリブロックにあります。グローバルな可変状態はなく、ライブラリはスレッドを作りません。
-- 拡張をすべて無効にすると、出力は基本動作とビット単位で一致します。
+キャラクター：Soyogi-Chan © amamegurine（モデルはリポジトリに含まれません）
 
-テストスイートは `tests/data/golden_v1/` のゴールデンデータと照合します。`tools/xplat_check.cmd` は同じドライバを MSVC と clang-cl でビルドして実行し、互いのスナップショットから再開させたうえで出力ハッシュを比較します。
+## 機能
 
-## ライブラリ
+- 髪、リボン、アクセサリー、スカート、マントに対応
+- スケルトンから髪とスカートを探し、体のコライダーも自動で作成（間違いは手動で直せます）
+- スカートとマントは布として計算。シルク、綿麻、デニム、レザーから選べます
+- PMX、VRM、FBX のモデルに対応
+- 風と地面との衝突
+- Blender でのリアルタイムプレビューと、キーフレームへのベイク
+- 入力が同じなら、結果は毎回まったく同じ
 
-| ライブラリ | ヘッダー | 役割 |
-|---|---|---|
-| `miyura_kernel.dll` | `include/miyura/miyura.h` | ソルバー本体：モデル作成、単体・バッチのステップ、状態の保存・読み込み・比較、時間アダプタ |
-| `miyura.dll` | `rig/include/miyura_rig/miyura_rig.h` | kernel の上の連携層：ホスト座標系の変換、スケルトン読み込み、チェーン検出とプリセット、コライダーの対応付けとメッシュフィット、フレームごとのステップとオフラインベイク、`.miyura` の読み書き |
+i7-12700K では、多くのモデルが 1 フレーム 1 ミリ秒未満、一番重いモデルで 8 ミリ秒ほどです。
 
-どちらも C11 ABI で、不透明ハンドル、先頭にサイズを持つ構造体、エラーコードを使います。`miyura.dll` は kernel を静的にリンクしているので、ホスト連携では `miyura.dll` と `rig/presets/` のプリセット JSON を同梱すれば足ります。ソルバーのモデルを自前で組み立てる場合は `miyura_kernel.dll` を直接使えます。ソルバー内部の座標系は右手系、+Y が上、単位はメートルです。rig を使う場合は `miyura_rig_set_host_convention` でホスト側の規約から変換します。公開ヘッダーのコメントは現在中国語です。
-
-## ホストプラグイン
-
-| パス | ホスト | ライセンス |
-|---|---|---|
-| [`hosts/blender/`](hosts/blender/) | Blender 4.4 以降：ビューポートでのリアルタイムプレビューとキーフレームへのオフラインベイクを行うアドオン | GPL-3.0-or-later |
-| [`hosts/ue5/`](hosts/ue5/) | Unreal Engine 5.8：AnimGraph ノードのプラグインとテストプロジェクト | MPL-2.0 |
-
-どちらのプラグインも薄い層で、ホストのデータの読み書きと UI だけを担当し、計算はすべて `miyura.dll` が行います。ビルドとインストールの手順は各ディレクトリの README を参照してください。
-
-## ビルド
-
-必要なもの：
+## 動作環境
 
 - Windows x64
-- Visual Studio 2022 と「C++ によるデスクトップ開発」ワークロード（Build Tools でも可）。clang-cl を使う場合は C++ Clang ツールのコンポーネントも
-- CMake 3.20 以降
-- Python 3（任意。`tools/` と `rig/tools/` のスクリプトでのみ使用）
+- Blender 4.5 以降（4.5.5 と 5.3.1 で確認）。パネルは中国語のみです
+- Unreal Engine 5.8
 
-`tools\build.cmd` で構成、ビルド、全テストの実行まで行います。
+MikuMikuDance にはまだ対応していません（対応予定）。PMX モデルは Blender に読み込めば使えます。
+
+## Blender
+
+Visual Studio 2022（C++ デスクトップ開発）、CMake 3.20 以降、Python 3 が必要です。まずアドオンをビルドします。
 
 ```bat
 tools\build.cmd msvc Release
-tools\build.cmd clang Release
+tools\package_blender.cmd
 ```
 
-引数はツールチェーン（`msvc` または `clang`、既定 `msvc`）、構成（`Release` または `Debug`、既定 `Release`）、ビルドディレクトリ（既定 `build\<ツールチェーン>`）です。DLL とインポートライブラリは `build\msvc\Release\` または `build\clang\` に出力されます。静的ライブラリ `miyura_static.lib` と `miyura_rig_static.lib` も生成されます。
+1. Blender の「プリファレンス > エクステンションを入手」で「ディスクからインストール」を選び、`build\dist` にある zip を指定
+2. モーション付きのモデルを読み込み、アーマチュアを選択して `N` キーで Miyura パネルを開く
+3. `分析骨架`（解析）、`实时预览`（プレビュー）の順にクリック
+4. よければ `烘焙动画`（ベイク）をクリック
 
-`bench_rig_session` は `perf` ラベル付きのベンチマークです。除外してテストを実行するには `ctest --test-dir build\msvc -C Release -LE perf` とします。
+mmd_tools で読み込んだモデルでは、mmd_tools の物理演算はビルドしないでください。
 
-両方のツールチェーンでビルドしたあと、コンパイラ間の一致を確認できます。
+設定の説明と 0.1.1 からの移行は [hosts/blender](hosts/blender/README.md) を見てください。
+
+## Unreal Engine 5
 
 ```bat
-tools\xplat_check.cmd build\msvc\Release build\clang build\xplat
+tools\build.cmd msvc Release
+tools\build_ue5_plugin.cmd
 ```
 
-## ディレクトリ構成
+1. `build\ue5_pkg\MiyuraUE` をプロジェクトの `Plugins` フォルダーにコピー
+2. Miyura Rig Asset を作成し、Source Mesh を設定して Analyze を押す
+3. アニメーションブループリントに Miyura Chain Physics ノードを追加し、作成したアセットを指定
 
-| パス | 内容 |
-|---|---|
-| `include/miyura/` | kernel のヘッダー |
-| `src/` | kernel の実装と数学関数 |
-| `rig/include/miyura_rig/` | rig のヘッダー |
-| `rig/src/` | rig の実装 |
-| `rig/presets/` | 既定のプリセットとボーン命名規則（JSON） |
-| `rig/bench/` | rig のベンチマーク |
-| `rig/tools/`、`rig/TEST_VECTORS.md` | rig テストベクターの独立した導出 |
-| `schemas/` | `.miyura` の JSON Schema |
-| `examples/` | `.miyura` のサンプル |
-| `hosts/blender/`、`hosts/ue5/` | ホストプラグイン |
-| `tests/` | テストとゴールデンデータ |
-| `tools/` | ビルドスクリプト、FMA チェック、コンパイラ間チェック、生成スクリプト |
+詳しくは [hosts/ue5](hosts/ue5/README.md) を見てください。
 
-## はじめに
+## C API
 
-- API：[`include/miyura/miyura.h`](include/miyura/miyura.h)、[`rig/include/miyura_rig/miyura_rig.h`](rig/include/miyura_rig/miyura_rig.h)
-- アセット形式：[`schemas/miyura.asset.v1.schema.json`](schemas/miyura.asset.v1.schema.json)。チェーン一本のサンプルは [`examples/minimal.miyura`](examples/minimal.miyura)。schema が扱うのは構造だけで、値の範囲は読み込み時に検査されます。
-- 使用例：`tests/rig_synth.h` は公開ヘッダー経由でモデリング手順を一通り実行し、`tests/test_rig_abi_c.c` は rig を素の C から呼び出します（コンテキスト、ルール、プリセット）
-
-rig でホストと連携する場合、通常は次の順に呼び出します。
+自分のプログラムに組み込むときは、`miyura.dll` と `rig/presets/` のプリセットを使います。ヘッダーは [miyura_rig.h](rig/include/miyura_rig/miyura_rig.h) です。呼び出しの流れはだいたい次のとおりです。
 
 ```c
 miyura_rig_create
-miyura_rig_load_rules / miyura_rig_load_presets   /* rig/presets/ の JSON を読み込む */
-miyura_rig_set_host_convention
+miyura_rig_load_rules / miyura_rig_load_presets   /* rig/presets/ の JSON */
+miyura_rig_set_host_convention                    /* 座標軸、単位、行列の順序 */
 miyura_rig_load_skeleton
-miyura_rig_set_candidates                         /* 先に miyura_rig_suggest_candidates を呼んでもよい */
+miyura_rig_set_world_up
+miyura_rig_set_skin                               /* 任意。メッシュから体のコライダーを作る */
 miyura_rig_discover_chains
-miyura_rig_group_chains
-miyura_rig_set_collider_prims                     /* 任意。次の二つと組で使う */
-miyura_rig_select_colliders
-miyura_rig_run_preflight
 miyura_rig_build_model
+miyura_rig_session_config_default
 miyura_rig_session_create
-miyura_rig_session_step_online                    /* 毎フレーム。クリップ全体は miyura_rig_session_bake_offline */
+miyura_rig_session_step_online                    /* 毎フレーム呼ぶ */
 ```
 
-前のモデリング手順を呼び直すと、それ以降の手順の結果は無効になります。
+C のサンプルは [test_rig_abi_c.c](tests/test_rig_abi_c.c) にあります。ソルバーだけを使う場合は [miyura.h](include/miyura/miyura.h) を見てください。
+
+## ビルドとテスト
+
+`tools\build.cmd` はビルドしたあとテストも実行します。最初の引数は `msvc` か `clang` です。Blender 関連のテストには NumPy が必要です。
+
+## 0.1.2 の変更点
+
+- 髪を一本の束ごとまとめて計算するように変更
+- スカートとマントを布として計算するように変更
+- 体が止まると、髪とスカートも落ち着くように改善
+- ファイル形式が `miyura.asset/3` に。v2 はそのまま使えます。v1 は移行が必要です
+
+## 既知の問題
+
+- ハイキック、深いランジ、しゃがみで、スカートが脚に挟まったり膝が出たりすることがある
+- 深いランジで、膝のあたりが伸びるスカートがある
+- 髪がとても多いモデルでは、急に止まったあとしばらく震えることがある
+- 初期設定では、髪がやや垂れ気味で、揺れも少し大きい
+- Unreal で Blend Weight を 1 未満にすると、枝分かれした髪が少しずれる
 
 ## ライセンス
 
-| ファイル | ライセンス |
-|---|---|
-| `src/`、`rig/src/`、`rig/bench/`、`rig/tools/`、`tests/`、`tools/`、`CMakeLists.txt` | MPL-2.0 |
-| `include/miyura/`、`rig/include/miyura_rig/`、`schemas/`、`examples/`、`rig/presets/` | MIT |
-| `rig/src/casefold_cs_table.inc` | MPL-2.0 AND Unicode-3.0 |
-| `hosts/blender/` | GPL-3.0-or-later |
-| `hosts/ue5/` | MPL-2.0 |
-| `README*.md`、`COPYRIGHT.md` | CC-BY-4.0 |
-
-ソースファイルの先頭に SPDX 識別子があり、それ以外のファイルは `REUSE.toml` で宣言しています。詳しくは [COPYRIGHT.md](COPYRIGHT.md) と [LICENSES/](LICENSES/) を参照してください。
+ソースコードは MPL-2.0、ヘッダー・スキーマ・サンプル・プリセットは MIT、Blender アドオンは GPL-3.0-or-later、ドキュメントは CC-BY-4.0 です。デモの GIF は無断転載禁止です。詳しくは [COPYRIGHT.md](COPYRIGHT.md) を見てください。

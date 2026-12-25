@@ -1,7 +1,8 @@
-#!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: MPL-2.0
-"""独立推导 miyura_rig 的逐位测试向量（不读取 C++ 实现，只依据 rig/src/wind.h、curve.h 头部的求值定义）。
+"""独立推导 miyura_rig 的逐位测试向量（不读取 C++ 实现，只依据风场与曲线的求值定义）。
+
+rig 层的风场实现及对应的两个测试在 v0.1.2 中已移除，本脚本作为推导记录保留。
 
 方法：用 Python 任意精度整数做 SplitMix64；用“双精度运算后立即舍入到 binary32”模拟单精度的
 + - * /（双精度有 53 位，大于 2*24+2，所以这样得到的结果与逐步单精度舍入逐位相同，这是 Figueroa

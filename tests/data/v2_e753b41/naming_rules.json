@@ -1,0 +1,82 @@
+{
+  "schema_version": 2,
+  "rules": [
+    {
+      "name": "hair_accessory",
+      "patterns": ["tok:hairpin", "tok:hairband", "tok:hairclip", "tok:hairtie", "tok:barrette", "*ヘアピン*", "*ヘアバンド*", "*ヘアゴム*", "*髪飾り*", "*かんざし*", "*簪*", "*发饰*", "*发带*", "*髮飾*", "*髮帶*"],
+      "preset": "accessory"
+    },
+    {
+      "name": "ponytail",
+      "patterns": ["tok:ponytail", "tok:twintail", "tok:twintails", "tok:sidetail", "tok:pigtail", "tok:pigtails", "tok:twin", "tok:tailtop", "*ponytail*", "*twintail*", "*ポニーテール*", "*ポニテ*", "*ポニ*", "*ツインテール*", "*ツインテ*", "*ツーサイドアップ*", "*马尾*", "*双马尾*"],
+      "preset": "ponytail"
+    },
+    {
+      "name": "bangs",
+      "patterns": ["tok:bangs", "tok:bang", "tok:fringe", "tok:forelock", "*bangs*", "*前髪*", "*前髮*", "*まえがみ*", "*前发*", "*刘海*"],
+      "preset": "short_hair"
+    },
+    {
+      "name": "side_hair",
+      "patterns": ["tok:sidelock", "tok:sidelocks", "tok:sideburn", "tok:sideburns", "*sidehair*", "*横髪*", "*横髮*", "*側髮*", "*侧髮*", "*もみあげ*", "*揉み上げ*", "*侧发*"],
+      "preset": "short_hair"
+    },
+    {
+      "name": "back_hair",
+      "patterns": ["tok:backhair", "*backhair*", "*後髪*", "*後髮*", "*後ろ髪*", "*后发*", "*后髮*"],
+      "preset": "long_hair"
+    },
+    {
+      "name": "hair",
+      "patterns": ["tok:hair", "tok:hairs", "tok:aho", "tok:dango", "*hair*", "*髪*", "*髮*", "*ヘア*", "*头发*", "*アホ毛*", "*あほげ*", "*団子*", "*丸子头*"],
+      "exclude": ["*chair*", "*髪飾り*", "*发饰*", "*髮飾*"],
+      "preset": "long_hair"
+    },
+    {
+      "name": "skirt",
+      "patterns": ["tok:skirt", "tok:skirts", "*skirt*", "*スカート*", "*すかーと*", "*裙*"],
+      "preset": "skirt"
+    },
+    {
+      "name": "cape",
+      "patterns": ["tok:cape", "tok:cloak", "tok:manteau", "*manteau*", "*マント*", "*披风*", "*披風*"],
+      "preset": "cape"
+    },
+    {
+      "name": "ribbon_tie",
+      "patterns": ["tok:ribbon", "tok:ribbons", "tok:bow", "tok:tie", "tok:necktie", "tok:bowtie", "tok:scarf", "tok:muffler", "tok:streamer", "tok:tassel", "*ribbon*", "*ribon*", "*necktie*", "*リボン*", "*ネクタイ*", "*スカーフ*", "*マフラー*", "*飘带*", "*丝带*", "*领带*"],
+      "preset": "ribbon"
+    },
+    {
+      "name": "sleeve",
+      "patterns": ["tok:sleeve", "tok:sleeves", "*sleeve*", "*袖*"],
+      "preset": "accessory"
+    },
+    {
+      "name": "tail",
+      "patterns": ["tok:tail", "tok:tails", "*尻尾*", "*しっぽ*", "*シッポ*", "*尾巴*"],
+      "preset": "ponytail"
+    },
+    {
+      "name": "ear",
+      "patterns": ["tok:ear", "tok:ears", "*耳*"],
+      "exclude": ["*耳鳴*"],
+      "preset": "accessory"
+    },
+    {
+      "name": "breast",
+      "patterns": ["tok:breast", "tok:breasts", "tok:bust", "tok:boob", "tok:boobs", "tok:opai", "tok:oppai", "*breast*", "*胸*", "*おっぱい*", "*乳*"],
+      "exclude": ["*胸骨*", "*胸元*", "*乳首*"],
+      "preset": "breast"
+    }
+  ],
+  "non_physical": [
+    "tok:twist", "tok:roll", "tok:helper", "tok:helpers", "tok:dummy", "tok:null", "tok:ik", "tok:pole",
+    "tok:target", "tok:aim", "tok:ctrl", "tok:control", "tok:controller", "tok:offset", "tok:mch", "tok:root", "tok:origin",
+    "tok:tongue", "tok:jaw", "tok:tooth", "tok:teeth", "tok:mouth", "tok:lip", "tok:lips", "tok:chin",
+    "tok:eyelid", "tok:eyelids", "tok:eyebrow", "tok:eyebrows", "tok:eye", "tok:eyes", "tok:cheek", "tok:cheeks",
+    "*twist*", "*dummy*", "*捩*", "*ねじれ*", "*ひねり*", "*ダミー*", "*ダミ*", "*補助*", "*操作*", "*全ての親*", "*センター*",
+    "*グルーブ*", "*腰キャンセル*", "*足ik*", "*つま先*", "*爪先*", "*足先*", "*指先*", "*手先*",
+    "*tongue*", "*舌*", "*jaw*", "*顎*", "*あご*", "*歯*", "*teeth*", "*mouth*", "*唇*", "*まぶた*", "*瞼*", "*眉毛*", "*まつ毛*", "*睫毛*", "*左目*", "*右目*", "*両目*", "*眼球*"
+  ]
+}

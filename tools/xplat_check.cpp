@@ -1,217 +1,367 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
-
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <string>
 #include <vector>
 
 #include "miyura/miyura.h"
 #include "test_util.h"
 
-using namespace tu;
+using namespace tu2;
 
 namespace {
 
-constexpr uint32_t kFrames = 240;
-constexpr uint32_t kCut = 120;
-uint64_t g_hits[4];  // 汇总记录累计：点命中、骨段命中、铰链夹紧、残差族非零帧数（确认场景不是空跑）
+constexpr uint32_t kFrames = 240u;
+constexpr uint32_t kCut = 120u;
 
 struct Hash {  // FNV-1a 64
-    uint64_t h = 1469598103934665603ull;
+    uint64_t h = 1469598103934665603ULL;
     void add(const void* p, size_t n) {
         const uint8_t* b = static_cast<const uint8_t*>(p);
         for (size_t i = 0; i < n; ++i) {
             h ^= b[i];
-            h *= 1099511628211ull;
+            h *= 1099511628211ULL;
         }
     }
 };
 
-// 三条链：链 0 群组管线 + 球 / 胶囊；链 1 群组管线 + HINGE_YIELD | SEG_CAPSULE_DIMLESS | ZERO_INJECT、碰撞模式 1；
-// 链 2 单链顺序管线。有重力、刚度、空气阻力；残差诊断开启。
 struct Scene {
-    Model m;
-    std::vector<MiyuraChainDescEx> ex;
-    MiyuraModelDesc desc{};
-    MiyuraInstanceConfig cfg{};
-    explicit Scene(uint32_t policy) {
-        m = hanging_chain(6, 0.05f);
-        m.add_chain(5, 0.06f);
-        m.add_chain(4, 0.05f);
-        for (uint32_t c = 0; c < 3; ++c) {
-            MiyuraChainDesc& ch = m.chains[c];
-            ch.gravity = 0.4f + 0.1f * static_cast<float>(c);
-            ch.stiffness = 0.05f;
-            ch.air_resistance = 0.9f;
-            ch.compute_mode = c < 2 ? MIYURA_COMPUTE_MODE_GROUP_PREFERRED : MIYURA_COMPUTE_MODE_SINGLE_CHAIN_ONLY;
-            if (c < 2) ch.collision_mode = static_cast<uint8_t>(c == 0 ? 2 : 1);
-            for (auto& nd : m.nodes[c]) nd.collision_radius = 0.006f;
+    ModelBuilder mb;
+    std::vector<MiyuraSheetDesc> sheets;
+    std::vector<std::vector<float>> sheet_rest;
+    std::vector<std::vector<uint32_t>> sheet_flags;
+    uint32_t total_sheet_bones = 0u;
+    uint32_t total_surface_verts = 0u;
+
+    Scene(uint32_t policy, bool with_sheets) {
+        mb.desc.root_transform_slot_count = 3u;
+        mb.desc.collider_transform_slot_count = 1u;
+        mb.time_cfg.policy = policy;
+        mb.time_cfg.max_substeps = 4u;
+        mb.time_cfg.fixed_dt_seconds = 1.0f / 60.0f;
+        mb.time_cfg.max_dt_clamp = 0.05f;
+        mb.time_cfg.time_scale = 1.0f;
+
+        mb.ground.flags = MIYURA_GROUND_FLAG_ENABLED | MIYURA_GROUND_FLAG_TANGENT_FRICTION;
+        mb.ground.normal[0] = 0.0f;
+        mb.ground.normal[1] = 1.0f;
+        mb.ground.normal[2] = 0.0f;
+        mb.ground.offset = 0.62f;
+        mb.ground.restitution = 0.25f;
+        mb.ground.static_friction = 0.4f;
+        mb.ground.dynamic_friction = 0.2f;
+        mb.ground.stiffness_scale = 1.0f;
+
+        // Chain 0: DIRECT_SPRING + swept capsule + barrier + ground
+        const uint32_t c0 = mb.add_hanging_chain(7u, 0.06f, 0);
+        mb.chains[c0].solver_profile = MIYURA_CHAIN_PROFILE_DIRECT_SPRING;
+        mb.chains[c0].flags = MIYURA_CHAIN_FLAG_GRAVITY | MIYURA_CHAIN_FLAG_WIND | MIYURA_CHAIN_FLAG_GROUND |
+                              MIYURA_CHAIN_FLAG_ANGLE_LIMIT | MIYURA_CHAIN_FLAG_WETNESS;
+        mb.chains[c0].stiffness_rate = 13.416408f;
+        mb.chains[c0].damping_rate = 6.321631f;
+        mb.chains[c0].wind_response = 0.4f;
+        mb.chains[c0].wetness = 0.25f;
+        mb.chains[c0].angle_limit_softness = 0.15f;
+        for (uint32_t i = 1u; i < mb.nodes[c0].size(); ++i) {
+            mb.nodes[c0][i].flags = MIYURA_NODE_FLAG_HAS_LOCAL_CONE;
+            mb.nodes[c0][i].cone_limit_pos_x = 0.45f;
+            mb.nodes[c0][i].cone_limit_neg_x = 0.45f;
+            mb.nodes[c0][i].cone_limit_pos_z = 0.45f;
+            mb.nodes[c0][i].cone_limit_neg_z = 0.45f;
         }
-        m.prim[0] = {MiyuraStaticCollider{MIYURA_COLLIDER_SPHERE, 1u, MIYURA_BONE_ID_NONE, 0.04f,
-                                          {0.03f, -0.12f, 0.01f}, {0.0f, 0.0f, 0.0f}},
-                     MiyuraStaticCollider{MIYURA_COLLIDER_CAPSULE, 1u, 1u, 0.02f,
-                                          {-0.05f, -0.2f, -0.03f}, {0.05f, -0.18f, 0.04f}}};
-        m.prim[1] = {MiyuraStaticCollider{MIYURA_COLLIDER_CAPSULE, 1u, 1u, 0.015f,
-                                          {-0.004f, -0.1f, -0.004f}, {0.004f, -0.1f, 0.004f}},
-                     MiyuraStaticCollider{MIYURA_COLLIDER_SPHERE, 1u, MIYURA_BONE_ID_NONE, 0.03f,
-                                          {0.02f, -0.22f, 0.0f}, {0.0f, 0.0f, 0.0f}}};
-        MiyuraTimeAdapterConfig& t = m.cfg.time_adapter;
-        t.policy = policy;
-        if (policy == MIYURA_TIME_POLICY_FIXED_SUBSTEP_INTERP_CONST_DELAY) {
-            t.ref_frame_rate_hz = 60.0f;
-            t.fixed_step_ref_frames = 1.0f;
-            t.max_substeps = 4;
+
+        // Chain 1: AERO_STRIP + root linear/angular inertia scaling
+        const uint32_t c1 = mb.add_hanging_chain(6u, 0.065f, 1);
+        mb.chains[c1].solver_profile = MIYURA_CHAIN_PROFILE_AERO_STRIP;
+        mb.chains[c1].flags = MIYURA_CHAIN_FLAG_GRAVITY | MIYURA_CHAIN_FLAG_WIND | MIYURA_CHAIN_FLAG_AERO_DRAG |
+                              MIYURA_CHAIN_FLAG_GROUND;
+        mb.chains[c1].stiffness_rate = 6.0f;
+        mb.chains[c1].damping_rate = 3.0f;
+        mb.chains[c1].aero_drag = 0.8f;
+        mb.chains[c1].aero_lift = 0.2f;
+        mb.chains[c1].wind_response = 1.0f;
+        mb.chains[c1].root_linear_inertia_scale = 0.5f;
+        mb.chains[c1].root_angular_inertia_scale = 0.75f;
+
+        // Chain 2: INERTIAL_PENDULUM + angular speed cap
+        const uint32_t c2 = mb.add_hanging_chain(4u, 0.05f, 2);
+        mb.chains[c2].solver_profile = MIYURA_CHAIN_PROFILE_INERTIAL_PENDULUM;
+        mb.chains[c2].flags = MIYURA_CHAIN_FLAG_GRAVITY | MIYURA_CHAIN_FLAG_SPEED_CAP;
+        mb.chains[c2].stiffness_rate = 18.0f;
+        mb.chains[c2].damping_rate = 5.0f;
+        mb.chains[c2].max_speed_mps = 6.0f;
+        for (uint32_t i = 1u; i < mb.nodes[c2].size(); ++i) {
+            mb.nodes[c2][i].flags = MIYURA_NODE_FLAG_LIMIT_ANGULAR_SPEED;
+            mb.nodes[c2][i].max_angular_speed = 12.0f;
         }
-        m.finalize();
-        ex.resize(m.chains.size());
-        for (size_t c = 0; c < ex.size(); ++c) {
-            std::memset(&ex[c], 0, sizeof ex[c]);
-            ex[c].base = m.chains[c];
-            ex[c].base.struct_size = sizeof(MiyuraChainDescEx);
+
+        // Swept capsule + near barrier + sphere collider
+        MiyuraColliderDesc cap = default_capsule_collider(0, 0xFFFFFFFFu, -0.06f, -0.18f, -0.02f, 0.06f, -0.16f, 0.03f, 0.035f);
+        cap.flags |= MIYURA_COLL_FLAG_NEAR_BARRIER;
+        cap.barrier_width = 0.015f;
+        cap.barrier_stiffness = 0.35f;
+        mb.colliders.push_back(cap);
+
+        MiyuraColliderDesc sph = default_sphere_collider(0, 0xFFFFFFFFu, 0.02f, -0.28f, 0.0f, 0.045f);
+        mb.colliders.push_back(sph);
+
+        if (with_sheets) {
+            mb.chains[c0].flags |= MIYURA_CHAIN_FLAG_SHEET_GUARD;
+            mb.chains[c0].sheet_guard_mask = 1u;
+
+            // Sheet 0: CLOSED_RING (8 cols x 4 rows, subdiv=1, SURFACE_MESH)
+            {
+                const uint32_t C = 8u, R = 4u;
+                std::vector<float> rest(C * R * 3u, 0.0f);
+                std::vector<uint32_t> nflags(C * R, 0u);
+                for (uint32_t r = 0; r < R; ++r) {
+                    const float rad = 0.14f + 0.04f * static_cast<float>(r);
+                    const float y = -0.08f * static_cast<float>(r);
+                    for (uint32_t c = 0; c < C; ++c) {
+                        const double th = (2.0 * 3.14159265358979323846 * c) / C;
+                        const size_t idx = static_cast<size_t>(r * C + c);
+                        rest[idx * 3u + 0u] = static_cast<float>(rad * std::cos(th));
+                        rest[idx * 3u + 1u] = y;
+                        rest[idx * 3u + 2u] = static_cast<float>(rad * std::sin(th));
+                        if (r == 0u) nflags[idx] = MIYURA_SHEET_NODE_FLAG_PINNED;
+                    }
+                }
+                sheet_rest.push_back(rest);
+                sheet_flags.push_back(nflags);
+
+                MiyuraSheetDesc sd{};
+                sd.struct_size = sizeof sd;
+                sd.topology_kind = MIYURA_SHEET_TOPO_CLOSED_RING;
+                sd.binding_mode = MIYURA_SHEET_BIND_SURFACE_MESH;
+                sd.subdiv_level = 1u;
+                sd.flags = MIYURA_SHEET_FLAG_GRAVITY | MIYURA_SHEET_FLAG_WIND | MIYURA_SHEET_FLAG_GROUND |
+                           MIYURA_SHEET_FLAG_AERO | MIYURA_SHEET_FLAG_SWEPT_CCD | MIYURA_SHEET_FLAG_WRITE_SURFACE_OUT;
+                sd.col_count = C;
+                sd.row_count = R;
+                sd.xpbd_iterations = 4u;
+                sd.root_transform_slot = 0;
+                sd.ref_frame_slot = -1;
+                sd.collision_layer_mask = 0xFFFFFFFFu;
+                sd.area_density = 0.25f;
+                sd.warp_compliance = 1.0e-5f;
+                sd.weft_compliance = 2.0e-5f;
+                sd.shear_compliance = 1.0e-4f;
+                sd.bend_compliance = 5.0e-3f;
+                sd.edge_bend_boost = 1.0f;
+                sd.damping_rate = 2.5f;
+                sd.aero_drag = 0.9f;
+                sd.aero_lift = 0.2f;
+                sd.gravity_scale = 1.0f;
+                sd.root_linear_inertia_scale = 0.6f;
+                sd.root_angular_inertia_scale = 0.8f;
+                sd.thickness = 0.008f;
+                sd.surface_friction = 0.25f;
+                sd.wind_response = 1.0f;
+                sd.max_speed_mps = 12.0f;
+                sheets.push_back(sd);
+                total_sheet_bones += C * R;
+                total_surface_verts += (2u * C) * R;
+            }
+
+            // Sheet 1: OPEN_GRID (5 cols x 4 rows, subdiv=1, BONE_LATTICE, EDGE_ANTI_CURL)
+            {
+                const uint32_t C = 5u, R = 4u;
+                std::vector<float> rest(C * R * 3u, 0.0f);
+                std::vector<uint32_t> nflags(C * R, 0u);
+                for (uint32_t r = 0; r < R; ++r) {
+                    for (uint32_t c = 0; c < C; ++c) {
+                        const size_t idx = static_cast<size_t>(r * C + c);
+                        rest[idx * 3u + 0u] = (static_cast<float>(c) - 2.0f) * 0.07f;
+                        rest[idx * 3u + 1u] = -0.07f * static_cast<float>(r);
+                        rest[idx * 3u + 2u] = -0.25f;
+                        if (r == 0u) nflags[idx] = MIYURA_SHEET_NODE_FLAG_PINNED;
+                    }
+                }
+                sheet_rest.push_back(rest);
+                sheet_flags.push_back(nflags);
+
+                MiyuraSheetDesc sd{};
+                sd.struct_size = sizeof sd;
+                sd.topology_kind = MIYURA_SHEET_TOPO_OPEN_GRID;
+                sd.binding_mode = MIYURA_SHEET_BIND_BONE_LATTICE;
+                sd.subdiv_level = 1u;
+                sd.flags = MIYURA_SHEET_FLAG_GRAVITY | MIYURA_SHEET_FLAG_WIND | MIYURA_SHEET_FLAG_GROUND |
+                           MIYURA_SHEET_FLAG_AERO | MIYURA_SHEET_FLAG_EDGE_ANTI_CURL | MIYURA_SHEET_FLAG_SWEPT_CCD;
+                sd.col_count = C;
+                sd.row_count = R;
+                sd.xpbd_iterations = 4u;
+                sd.root_transform_slot = 1;
+                sd.ref_frame_slot = -1;
+                sd.collision_layer_mask = 0xFFFFFFFFu;
+                sd.area_density = 0.22f;
+                sd.warp_compliance = 1.0e-5f;
+                sd.weft_compliance = 2.0e-5f;
+                sd.shear_compliance = 1.5e-4f;
+                sd.bend_compliance = 8.0e-3f;
+                sd.edge_bend_boost = 3.0f;
+                sd.damping_rate = 2.0f;
+                sd.aero_drag = 1.1f;
+                sd.aero_lift = 0.3f;
+                sd.gravity_scale = 1.0f;
+                sd.root_linear_inertia_scale = 0.8f;
+                sd.root_angular_inertia_scale = 1.0f;
+                sd.thickness = 0.006f;
+                sd.surface_friction = 0.2f;
+                sd.wind_response = 1.2f;
+                sd.max_speed_mps = 12.0f;
+                sheets.push_back(sd);
+                total_sheet_bones += C * R;
+            }
         }
-        ex[1].flags = MIYURA_CHAIN_FLAG_HINGE_YIELD | MIYURA_CHAIN_FLAG_SEG_CAPSULE_DIMLESS | MIYURA_CHAIN_FLAG_ZERO_INJECT;
-        desc = m.desc;
-        desc.chains = reinterpret_cast<const MiyuraChainDesc*>(ex.data());
-        cfg = m.cfg;
-        cfg.struct_size = sizeof(MiyuraInstanceConfig);
-        cfg.model = &desc;
-        cfg.diag_flags = MIYURA_DIAG_RESIDUALS;
+
+        mb.finalize();
+        for (size_t i = 0; i < sheets.size(); ++i) {
+            sheets[i].rest_positions_xyz = sheet_rest[i].data();
+            sheets[i].node_flags = sheet_flags[i].data();
+        }
+        mb.desc.sheet_count = static_cast<uint32_t>(sheets.size());
+        mb.desc.sheets = sheets.empty() ? nullptr : sheets.data();
     }
 };
 
-// 第 k 帧的输入：父变换绕 Z 摆动并平移，帧间隔在 1/60 附近抖动
-Frame frame_at(const Model& m, uint32_t k) {
-    Frame f = make_frame(m, k, 1.0f);
-    const double a = 0.6 * std::sin(0.07 * k) + 0.2 * std::sin(0.31 * k);
-    for (size_t p = 0; p < f.parents.size(); ++p)
-        f.parents[p] = mat_rot_z(a, 0.15f * static_cast<float>(p) + 0.03f * static_cast<float>(std::sin(0.05 * k)),
-                                 1.0f, 0.0f);
-    f.in.role_wind = MiyuraVec3{0.2f, 0.0f, 0.1f};
-    f.bones.assign(1, MiyuraBoneTransform{});  // 静态碰撞体挂在碰撞骨 1 上，随帧小幅平移
-    f.bones[0].bone_id = 1;
-    f.bones[0].transform = mat_translate(0.01f * static_cast<float>(std::sin(0.11 * k)), 1.0f, 0.0f);
-    f.finalize();
-    return f;
-}
-float delta_at(uint32_t k) { return (k % 3u == 0u) ? (1.0f / 120.0f) : ((k % 5u == 0u) ? (1.0f / 30.0f) : (1.0f / 60.0f)); }
-
-MiyuraTimeAdvanceInput adv_of(const Frame& f) {
-    MiyuraTimeAdvanceInput a{};
-    a.struct_size = sizeof a;
-    a.role_wind = f.in.role_wind;
-    a.external_parent_count = f.in.external_parent_count;
-    a.chain_count = f.in.chain_count;
-    a.collision_bone_count = f.in.collision_bone_count;
-    a.dynamic_collider_count = f.in.dynamic_collider_count;
-    a.external_parent_transforms = f.in.external_parent_transforms;
-    a.chains = f.in.chains;
-    a.collision_bones = f.in.collision_bones;
-    a.dynamic_colliders = f.in.dynamic_colliders;
-    return a;
+float delta_at(uint32_t k, bool variable) {
+    if (!variable) return 1.0f / 60.0f;
+    return (k % 3u == 0u) ? (1.0f / 120.0f) : ((k % 5u == 0u) ? (1.0f / 30.0f) : (1.0f / 60.0f));
 }
 
-bool one_frame(MiyuraInstance* p, const Scene& s, uint32_t k, bool adv, Hash* h) {
-    const Frame f = frame_at(s.m, k);
-    Output o(total_nodes(s.m), total_terminals(s.m));
-    MiyuraStatus st;
-    uint32_t subs = 0;
-    if (adv) {
-        MiyuraTimeAdvanceInput a = adv_of(f);
-        st = miyura_advance_time(p, delta_at(k), &a, &o.out, &subs);
-    } else {
-        st = miyura_step(p, &f.in, &o.out);
-        if (st != MIYURA_OK) std::fprintf(stderr, "step %u status %d\n", k, static_cast<int>(st));
+// FrameBuilder is non-copyable (finalize points `in` at its own members): the caller constructs it with
+// delta_at(k, variable) and this fills it in place.
+void fill_frame_at(FrameBuilder& fb, uint32_t k) {
+    fb.in.frame_index = k;
+    fb.in.sim_time_seconds = static_cast<double>(k) / 60.0;
+    fb.in.flags = MIYURA_FRAME_FLAG_DIAG_RESIDUALS;
+    const double a = 0.55 * std::sin(0.07 * k) + 0.18 * std::sin(0.31 * k);
+    for (uint32_t p = 0; p < 3u; ++p) {
+        fb.roots[p] = mat_rot_z(a, 0.15f * static_cast<float>(p) + 0.04f * static_cast<float>(std::sin(0.05 * k)),
+                                0.90f, 0.0f);
+    }
+    fb.coll_mats[0] = mat_translate(0.02f * static_cast<float>(std::sin(0.11 * k)), 0.90f, 0.0f);
+    fb.has_wind = true;
+    fb.wind.flags = MIYURA_WIND_FLAG_ENABLED | MIYURA_WIND_FLAG_GUST | MIYURA_WIND_FLAG_SPATIAL_PHASE;
+    fb.wind.base_velocity_mps[0] = 1.5f;
+    fb.wind.base_velocity_mps[2] = 0.4f;
+    fb.wind.gust_amplitude_mps = 0.8f;
+    fb.wind.gust_freq_hz = 0.75f;
+    fb.wind.spatial_wave_number = 2.0f;
+    fb.wind.turbulence_amplitude_mps = 0.3f;
+    fb.wind.turbulence_freq_hz = 2.1f;
+    fb.wind.seed = 42u;
+    fb.finalize();
+}
+
+bool one_frame(MiyuraInstance* inst, const Scene& s, uint32_t k, bool variable, Hash* h, uint64_t hits[4]) {
+    FrameBuilder fb(3u, 1u, delta_at(k, variable));
+    fill_frame_at(fb, k);
+    if (s.total_surface_verts > 0u) {
+        fb.in.flags |= MIYURA_FRAME_FLAG_WRITE_SHEET_SURFACE;
+    }
+    OutputBuffer ob(s.mb.total_chain_nodes());
+    std::vector<float> sheet_bones(static_cast<size_t>(s.total_sheet_bones) * 16u, 0.0f);
+    std::vector<float> surf_pos(static_cast<size_t>(s.total_surface_verts) * 3u, 0.0f);
+    std::vector<float> surf_nrm(static_cast<size_t>(s.total_surface_verts) * 3u, 0.0f);
+    if (s.total_sheet_bones > 0u) {
+        ob.out.sheet_bone_capacity = s.total_sheet_bones;
+        ob.out.out_sheet_bone_transforms_4x4 = sheet_bones.data();
+    }
+    if (s.total_surface_verts > 0u) {
+        ob.out.sheet_surface_vertex_capacity = s.total_surface_verts;
+        ob.out.out_sheet_surface_positions_xyz = surf_pos.data();
+        ob.out.out_sheet_surface_normals_xyz = surf_nrm.data();
+    }
+    const MiyuraStatus st = miyura_step(inst, &fb.in, &ob.out);
+    if (st != MIYURA_OK) {
+        std::fprintf(stderr, "miyura_step failed at frame %u status=%d\n", k, static_cast<int>(st));
+        return false;
     }
     h->add(&st, sizeof st);
-    h->add(&subs, sizeof subs);
-    const std::vector<uint8_t> b = o.bytes();
-    h->add(b.data(), b.size());
-    for (int32_t c = -1; c < 3; ++c) {
-        MiyuraFrameStats fs{};
-        fs.struct_size = sizeof fs;
-        if (miyura_read_frame_stats(p, c, &fs) != MIYURA_OK) return false;
-        h->add(&fs, sizeof fs);
-        if (c == -1) {
-            g_hits[0] += fs.point_hits_primary;
-            g_hits[1] += fs.segment_hits_primary;
-            g_hits[2] += fs.hinge_clamps;
-            g_hits[3] += fs.residual_mask != 0u ? 1u : 0u;
-        }
+    h->add(ob.chain_mats.data(), ob.chain_mats.size() * sizeof(float));
+    if (!sheet_bones.empty()) h->add(sheet_bones.data(), sheet_bones.size() * sizeof(float));
+    if (!surf_pos.empty()) h->add(surf_pos.data(), surf_pos.size() * sizeof(float));
+    if (!surf_nrm.empty()) h->add(surf_nrm.data(), surf_nrm.size() * sizeof(float));
+
+    MiyuraFrameStats agg{};
+    agg.struct_size = sizeof agg;
+    if (miyura_read_stats(inst, MIYURA_BODY_KIND_ALL, -1, &agg) != MIYURA_OK) return false;
+    h->add(&agg, sizeof agg);
+    hits[0] += agg.hit_counts[MIYURA_HIT_COLLIDER_POINT] + agg.hit_counts[MIYURA_HIT_COLLIDER_SWEPT];
+    hits[1] += agg.hit_counts[MIYURA_HIT_BARRIER];
+    hits[2] += agg.hit_counts[MIYURA_HIT_GROUND];
+    hits[3] += agg.hit_counts[MIYURA_HIT_ANGLE_LIMIT];
+    return true;
+}
+
+std::vector<uint8_t> save_snap(MiyuraInstance* inst) {
+    size_t sz = 0u;
+    if (miyura_snapshot_size(inst, &sz) != MIYURA_OK) return {};
+    std::vector<uint8_t> b(sz);
+    size_t written = 0u;
+    if (miyura_snapshot_save(inst, b.data(), b.size(), &written) != MIYURA_OK || written != sz) {
+        return {};
     }
-    return st == MIYURA_OK;
-}
-
-bool warm(MiyuraInstance* p, const Scene& s) {
-    const Frame f = frame_at(s.m, 0);
-    MiyuraWarmupInput w{};
-    w.struct_size = sizeof w;
-    w.role_wind = f.in.role_wind;
-    w.external_parent_count = f.in.external_parent_count;
-    w.chain_count = f.in.chain_count;
-    w.external_parent_transforms = f.in.external_parent_transforms;
-    w.chains = f.in.chains;
-    w.collision_bone_count = f.in.collision_bone_count;
-    w.collision_bones = f.in.collision_bones;
-    return miyura_warmup(p, &w, 8, nullptr) == MIYURA_OK;
-}
-
-std::vector<uint8_t> save(MiyuraInstance* p) {
-    uint32_t n = 0;
-    miyura_query_state_size(p, &n);
-    std::vector<uint8_t> b(n);
-    if (miyura_save_state(p, b.data(), n) != MIYURA_OK) b.clear();
     return b;
 }
 
-const char* kNames[2] = {"step_manual", "advance_policy4"};
+const char* kNames[3] = {"substep_fixed", "variable_dt_clamped", "dual_solver_sheet"};
 
 int run_mode(const char* snap_path) {
     std::FILE* fo = std::fopen(snap_path, "wb");
     if (!fo) return 2;
-    for (int sc = 0; sc < 2; ++sc) {
-        const bool adv = sc == 1;
-        Scene s(adv ? MIYURA_TIME_POLICY_FIXED_SUBSTEP_INTERP_CONST_DELAY : MIYURA_TIME_POLICY_MANUAL_ONLY);
-        MiyuraInstance* p = nullptr;
-        if (miyura_create(&s.cfg, &p) != MIYURA_OK) {
-            MiyuraErrorDetail d{};
-            d.struct_size = sizeof d;
-            miyura_validate_config(&s.cfg, &d);
-            std::fprintf(stderr, "create failed: status %d field 0x%04x chain %d node %d item %d\n",
-                         static_cast<int>(d.status), d.field_code, d.chain_index, d.node_index, d.item_index);
+    for (int sc = 0; sc < 3; ++sc) {
+        const bool variable = (sc == 1);
+        const bool with_sheets = (sc == 2);
+        Scene s(variable ? MIYURA_TIME_POLICY_VARIABLE_DT_CLAMPED : MIYURA_TIME_POLICY_SUBSTEP_FIXED, with_sheets);
+        MiyuraInstance* inst = nullptr;
+        if (miyura_create(&s.mb.desc, &inst) != MIYURA_OK || !inst) {
+            std::fprintf(stderr, "miyura_create failed for %s\n", kNames[sc]);
+            std::fclose(fo);
             return 3;
         }
-        if (!warm(p, s)) {
-            std::fprintf(stderr, "warmup failed\n");
+        FrameBuilder f0(3u, 1u, delta_at(0u, variable));
+        fill_frame_at(f0, 0u);
+        if (miyura_reset(inst, &f0.in, 8u) != MIYURA_OK) {
+            std::fprintf(stderr, "miyura_reset failed for %s\n", kNames[sc]);
+            miyura_destroy(inst);
+            std::fclose(fo);
             return 3;
         }
+
         Hash all, tail;
+        uint64_t hits[4] = {};
         bool ok = true;
         std::vector<uint8_t> snap;
-        for (uint32_t k = 1; k <= kFrames; ++k) {
+        for (uint32_t k = 1u; k <= kFrames; ++k) {
             Hash fh;
-            ok = one_frame(p, s, k, adv, &fh) && ok;
+            ok = one_frame(inst, s, k, variable, &fh, hits) && ok;
             all.add(&fh.h, sizeof fh.h);
             if (k > kCut) tail.add(&fh.h, sizeof fh.h);
-            if (k == kCut) snap = save(p);
+            if (k == kCut) snap = save_snap(inst);
         }
-        const std::vector<uint8_t> fin = save(p);
+        const std::vector<uint8_t> fin = save_snap(inst);
         Hash sh, fhash;
         sh.add(snap.data(), snap.size());
         fhash.add(fin.data(), fin.size());
+
         const uint32_t n = static_cast<uint32_t>(snap.size());
         std::fwrite(&n, 4, 1, fo);
         std::fwrite(snap.data(), 1, snap.size(), fo);
-        std::printf("%s hits point=%llu segment=%llu hinge=%llu residual_frames=%llu\n", kNames[sc],
-                    static_cast<unsigned long long>(g_hits[0]), static_cast<unsigned long long>(g_hits[1]),
-                    static_cast<unsigned long long>(g_hits[2]), static_cast<unsigned long long>(g_hits[3]));
-        for (uint64_t& v : g_hits) v = 0;
-        std::printf("%s ok=%d all=%016llx tail=%016llx snap=%016llx(%u B) final_state=%016llx\n", kNames[sc], ok ? 1 : 0,
-                    static_cast<unsigned long long>(all.h), static_cast<unsigned long long>(tail.h),
-                    static_cast<unsigned long long>(sh.h), n, static_cast<unsigned long long>(fhash.h));
-        miyura_destroy(p);
+
+        std::printf("%s hits coll=%llu barrier=%llu ground=%llu angle=%llu\n", kNames[sc],
+                    static_cast<unsigned long long>(hits[0]), static_cast<unsigned long long>(hits[1]),
+                    static_cast<unsigned long long>(hits[2]), static_cast<unsigned long long>(hits[3]));
+        std::printf("%s ok=%d all=%016llx tail=%016llx snap=%016llx(%u B) final_state=%016llx\n",
+                    kNames[sc], ok ? 1 : 0,
+                    static_cast<unsigned long long>(all.h),
+                    static_cast<unsigned long long>(tail.h),
+                    static_cast<unsigned long long>(sh.h), n,
+                    static_cast<unsigned long long>(fhash.h));
+        miyura_destroy(inst);
     }
     std::fclose(fo);
     return 0;
@@ -220,29 +370,34 @@ int run_mode(const char* snap_path) {
 int resume_mode(const char* snap_path) {
     std::FILE* fi = std::fopen(snap_path, "rb");
     if (!fi) return 2;
-    for (int sc = 0; sc < 2; ++sc) {
-        const bool adv = sc == 1;
-        uint32_t n = 0;
-        if (std::fread(&n, 4, 1, fi) != 1) return 4;
+    for (int sc = 0; sc < 3; ++sc) {
+        const bool variable = (sc == 1);
+        const bool with_sheets = (sc == 2);
+        uint32_t n = 0u;
+        if (std::fread(&n, 4, 1, fi) != 1) { std::fclose(fi); return 4; }
         std::vector<uint8_t> snap(n);
-        if (std::fread(snap.data(), 1, n, fi) != n) return 4;
-        Scene s(adv ? MIYURA_TIME_POLICY_FIXED_SUBSTEP_INTERP_CONST_DELAY : MIYURA_TIME_POLICY_MANUAL_ONLY);
-        MiyuraInstance* p = nullptr;
-        if (miyura_create(&s.cfg, &p) != MIYURA_OK) return 3;
-        const MiyuraStatus ls = miyura_load_state(p, snap.data(), n);
+        if (std::fread(snap.data(), 1, n, fi) != n) { std::fclose(fi); return 4; }
+
+        Scene s(variable ? MIYURA_TIME_POLICY_VARIABLE_DT_CLAMPED : MIYURA_TIME_POLICY_SUBSTEP_FIXED, with_sheets);
+        MiyuraInstance* inst = nullptr;
+        if (miyura_create(&s.mb.desc, &inst) != MIYURA_OK || !inst) { std::fclose(fi); return 3; }
+
+        const MiyuraStatus ls = miyura_snapshot_load(inst, snap.data(), snap.size());
         Hash tail;
-        bool ok = ls == MIYURA_OK;
-        for (uint32_t k = kCut + 1; k <= kFrames; ++k) {
+        uint64_t hits[4] = {};
+        bool ok = (ls == MIYURA_OK);
+        for (uint32_t k = kCut + 1u; k <= kFrames; ++k) {
             Hash fh;
-            ok = one_frame(p, s, k, adv, &fh) && ok;
+            ok = one_frame(inst, s, k, variable, &fh, hits) && ok;
             tail.add(&fh.h, sizeof fh.h);
         }
-        const std::vector<uint8_t> fin = save(p);
+        const std::vector<uint8_t> fin = save_snap(inst);
         Hash fhash;
         fhash.add(fin.data(), fin.size());
         std::printf("%s ok=%d tail=%016llx final_state=%016llx\n", kNames[sc], ok ? 1 : 0,
-                    static_cast<unsigned long long>(tail.h), static_cast<unsigned long long>(fhash.h));
-        miyura_destroy(p);
+                    static_cast<unsigned long long>(tail.h),
+                    static_cast<unsigned long long>(fhash.h));
+        miyura_destroy(inst);
     }
     std::fclose(fi);
     return 0;

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: MPL-2.0
 """从 Unicode CaseFolding.txt 生成 C++ 简单大小写折叠表（状态 C + S）。

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: MPL-2.0
 """Packages the Blender extension into a temp dir and checks the zip: argv[1] = miyura.dll."""
@@ -14,9 +13,10 @@ import zipfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DLL = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]) else os.path.join(ROOT, "build", "msvc", "Release", "miyura.dll")
 sys.argv = sys.argv[:1]
-EXPECT = {
-    "blender_manifest.toml", "__init__.py", "assets.py", "bake.py", "bridge.py", "diag.py", "preview.py", "sampling.py", "ui.py", "vrm.py",
-    "NOTICE.txt", "lib/miyura.dll", "presets/default_presets.json", "presets/naming_rules.json",
+SRC = os.path.join(ROOT, "hosts", "blender", "miyura_blender")
+# Every add-on module ships (no fixed module list) plus the manifest, notice, library and preset documents.
+EXPECT = {n for n in os.listdir(SRC) if n.endswith(".py")} | {
+    "blender_manifest.toml", "NOTICE.txt", "lib/miyura.dll", "presets/default_presets.json", "presets/naming_rules.json",
     "presets/ui_zh.json",
 }
 
@@ -58,33 +58,30 @@ class TestPackage(unittest.TestCase):
     def test_extracted_package_finds_dll_and_presets(self):
         with tempfile.TemporaryDirectory(prefix="miyura_unz_") as d, zipfile.ZipFile(self.zip) as z:
             z.extractall(d)
-            saved = os.environ.pop("MIYURA_RIG_DLL", None)
-            saved_new = os.environ.pop("MIYURA_DLL", None)
+            saved = {k: os.environ.pop(k, None) for k in ("MIYURA_RIG_DLL", "MIYURA_DLL")}
             try:
                 spec = importlib.util.spec_from_file_location("_bridge_pkg", os.path.join(d, "bridge.py"))
                 b = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(b)
                 norm = os.path.normcase
                 self.assertEqual(norm(b.default_dll_path()), norm(os.path.join(d, "lib", "miyura.dll")))
-                self.assertEqual(norm(b.default_presets_dir()), norm(os.path.join(d, "presets")))
-                self.assertTrue(os.path.isfile(os.path.join(b.default_presets_dir(), "ui_zh.json")))
-                meta = b.get_param_meta()  # loads the bundled DLL
-                self.assertGreaterEqual(len(meta), 20)
-                for item in meta:
-                    self.assertIsInstance(item, tuple)
-                    self.assertEqual(len(item), 5)
-                    info, name, unit, group_zh, label_zh = item
-                    self.assertIsInstance(info, b.ParamInfo)
-                    self.assertTrue(name)
-                    for zh in (group_zh, label_zh):
-                        self.assertIsInstance(zh, str)
-                        self.assertTrue(zh)
-                        self.assertTrue(any("\u4e00" <= c <= "\u9fff" for c in zh), f"missing Chinese chars in {zh!r}")
+                self.assertEqual(norm(b.presets_dir()), norm(os.path.join(d, "presets")))
+                lib = b.load_lib()  # the bundled library speaks Rig ABI 2.x
+                self.assertEqual(lib.version[0], 2)
+                with open(os.path.join(d, "presets", "ui_zh.json"), encoding="utf-8") as fh:
+                    ui = json.loads(fh.read())
+                self.assertGreaterEqual(len(ui["props"]), 25)
+                for spec_ in ui["props"].values():
+                    self.assertTrue(any("\u4e00" <= c <= "\u9fff" for c in spec_[2]), spec_[2])
             finally:
-                if saved is not None:
-                    os.environ["MIYURA_RIG_DLL"] = saved
-                if saved_new is not None:
-                    os.environ["MIYURA_DLL"] = saved_new
+                for k, v in saved.items():
+                    if v is not None:
+                        os.environ[k] = v
+
+    def test_versions_agree(self):
+        with open(os.path.join(ROOT, "hosts", "blender", "miyura_blender", "blender_manifest.toml"), encoding="utf-8") as f:
+            self.assertIn('version = "0.1.2"', f.read())
+        self.assertRegex(os.path.basename(self.zip), r"0\.1\.2")
 
 
 if __name__ == "__main__":

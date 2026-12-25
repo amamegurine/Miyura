@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://miyura.invalid/schemas/miyura.asset.v2.schema.json",
+  "title": "Miyura rig asset (miyura.asset/2)",
+  "description": "Self-contained rig description: host convention, skeleton, declared chain roots and explicit colliders. Positions are in host space and host length units; matrices are written row-major in the document. Any other schema tag (including v1 documents) is rejected with MIYURA_RIG_ERR_UNSUPPORTED_VERSION.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "host_convention",
+    "bones"
+  ],
+  "properties": {
+    "schema": {
+      "const": "miyura.asset/2"
+    },
+    "name": {
+      "type": "string"
+    },
+    "host_convention": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "matrix_order": {
+          "enum": [
+            "row_major",
+            "column_major"
+          ]
+        },
+        "element_type": {
+          "enum": [
+            "float32",
+            "float64"
+          ]
+        },
+        "quat_order": {
+          "enum": [
+            "wxyz",
+            "xyzw"
+          ]
+        },
+        "bone_axis": {
+          "enum": [
+            "+x",
+            "-x",
+            "+y",
+            "-y",
+            "+z",
+            "-z"
+          ]
+        },
+        "output_rotation_ref": {
+          "enum": [
+            "parent_pose",
+            "own_rest"
+          ]
+        },
+        "axis_map": {
+          "type": "array",
+          "minItems": 9,
+          "maxItems": 9,
+          "items": {
+            "enum": [
+              -1,
+              0,
+              1
+            ]
+          }
+        },
+        "unit_scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "reference_origin": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number"
+          }
+        },
+        "no_orthonormalize": {
+          "type": "boolean"
+        }
+      }
+    },
+    "world_up": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number"
+      }
+    },
+    "bones": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "head"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "head": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "tail": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "rest": {
+            "type": "array",
+            "minItems": 16,
+            "maxItems": 16,
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "chains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "root_bone"
+        ],
+        "properties": {
+          "root_bone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "preset": {
+            "type": "string",
+            "minLength": 1
+          },
+          "collision": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "colliders": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bone",
+          "a",
+          "radius"
+        ],
+        "properties": {
+          "bone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "a": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "b": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0
+          },
+          "zone": {
+            "enum": [
+              "head",
+              "torso_leg",
+              "upper_arm",
+              "forearm_hand"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

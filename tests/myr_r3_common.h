@@ -6,8 +6,8 @@
 #include <cstring>
 #include <vector>
 
-#include "core/myr_instance.h"
-#include "core/myr_sha256.h"
+#include "state/myr_instance.h"
+#include "common/myr_sha256.h"
 #include "miyura/miyura.h"
 #include "miyura/miyura_field_codes.h"
 #include "test_util.h"

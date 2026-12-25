@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://miyura.invalid/schemas/miyura.rules.v2.schema.json",
+  "title": "Miyura naming rules (schema_version 2)",
+  "description": "Optional name hints. Rule presets must name entries of the loaded preset set. Documents without schema_version 2 are rejected with MIYURA_RIG_ERR_UNSUPPORTED_VERSION. With MIYURA_RIG_DISCOVER_STRIP_NAMES the rules are ignored entirely.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "patterns",
+          "preset"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "patterns": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "preset": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "non_physical": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+Copyright (c) 2026 amamegurine. All rights reserved.
+
+The files under this notice are shown to demonstrate Miyura. They are not covered by the open licenses of this repository.
+Ask the copyright holder before you copy, change or redistribute them outside of a copy or fork of this repository.
