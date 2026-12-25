@@ -1,15 +1,13 @@
-Miyura Rig - Blender Add-on (Windows x64)
+Miyura for Blender (Windows x64)
 
-Overview
-  Deterministic secondary motion solver for hair, skirts, ribbons, and
-  accessories in Blender 4.5 LTS or later, with live viewport preview and
-  offline keyframe baking.
-
-Package Contents
-  *.py               Blender UI, sampling, live preview, and bake bridge.
-  lib/miyura.dll     Native x64 physics solver (requires VC++ runtime
-                     bundled with Blender).
-  presets/*.json     Built-in physics presets, naming rules, and Chinese UI.
+Hair and skirt physics for Blender 4.5 or later.
 
 License
-  SPDX:GPL-3.0-or-later (see blender_manifest.toml).
+  Add-on (*.py)       GPL-3.0-or-later
+  lib/miyura.dll      MPL-2.0
+  presets/*.json      MIT
+
+Source code of the add-on and of miyura.dll:
+  https://github.com/amamegurine/Miyura (tag v0.1.2)
+
+miyura.dll uses the Visual C++ runtime that ships with Blender.
