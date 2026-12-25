@@ -2,49 +2,116 @@ English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 # Miyura
 
-Hair and skirt physics for 3D characters. Comes with a Blender add-on and an Unreal Engine 5 plugin, and can be used as a C library.
+Miyura is a physics solver for the hair, skirts, ribbons, capes and accessories of 3D characters.
+
+In Blender you import a model with its animation, click analyze, play the timeline to see the result, and bake it to keyframes when you like it. In Unreal Engine 5 it is a node in the Animation Blueprint. Both use the same solver, which you can also call from your own program through a C API.
 
 > [!NOTE]
-> Still in development. The API, file format and results may change between versions, and big movements can still clip.
+> Still in development. The API, file format and results may change between versions, and big movements can still clip. See [Known issues](#known-issues).
 
 ![Soyogi-Chan runs up, stops and turns around, hair and skirt moving along](assets/miyura_demo.gif)
 
 Character: Soyogi-Chan © amamegurine (the model is not in this repository)
 
+- [Features](#features)
+- [Requirements](#requirements)
+- [Known issues](#known-issues)
+- [Using it in Blender](#using-it-in-blender)
+- [Using it in Unreal Engine 5](#using-it-in-unreal-engine-5)
+- [C API](#c-api)
+- [Building](#building)
+- [Upgrading from 0.1.1](#upgrading-from-011)
+- [License](#license)
+
 ## Features
 
-- Hair, ribbons, accessories, skirts and capes
-- Finds hair and skirts in the skeleton and creates body colliders. You can fix what it gets wrong
-- Skirts and capes are simulated as cloth: silk, cotton, denim or leather
-- Works with PMX, VRM and FBX models
+- No rigid bodies or joints to set up. Body colliders are made from the mesh, and hair and skirts are found by bone name and skeleton structure. Chinese, Japanese and English bone names are recognized
+- Skirts and capes are simulated as cloth. Neighboring bone columns are tied together and catch the wind. Pick silk, cotton, denim or leather
+- A strand of hair is solved in one piece, so a swing at the root travels all the way to the tip
 - Wind and ground collision
-- Live preview in Blender, or bake to keyframes
-- Same input, exactly the same result every time
+- Baking the same project twice gives exactly the same result, so a shot does not change when you bake it again
 
-On an i7-12700K most models take less than 1 ms per frame, the heaviest about 8 ms.
+On an i7-12700K most models take less than 1 ms per frame, the heaviest about 8 ms, with single frames up to 16 ms. That is the physics only, without rendering.
 
 ## Requirements
 
-- Windows x64
-- Blender 4.5 or later, tested on 4.5.5 and 5.3.1. The panel is in Chinese only
-- Unreal Engine 5.8
+| | Version | |
+|---|---|---|
+| System | Windows x64 | |
+| Blender | 4.5 or later | Tested on 4.5.5 and 5.3.1. The panel is in Chinese only |
+| Unreal Engine | 5.8 | Tested on 5.8.3. You have to build the plugin yourself |
+
+Models can come from PMX, VRM (0.x and 1.0) or FBX. Anything with an armature and a skinned mesh in Blender should work.
 
 MikuMikuDance is not supported yet, but planned. For now you can import PMX models into Blender.
 
-## Blender
+## Known issues
 
-1. Download `miyura_blender-0.1.2-windows-x64.zip` from [Releases](https://github.com/amamegurine/Miyura/releases). In Blender, go to `Preferences > Get Extensions` and choose `Install from Disk`. If you have an older version, remove it and restart Blender first
-2. Import a model with animation, select the armature and press `N` to open the Miyura panel
-3. Click `分析骨架` (analyze), then `实时预览` (live preview)
-4. When it looks right, click `烘焙动画` (bake)
+- In high kicks, deep lunges and full squats a skirt can get stuck between the legs or show the knees
+- Some skirts stretch near the knee in deep lunges
+- Very dense hair can shake for a moment after a sudden stop
+- While a character holds a squat, hair or accessories can shake on some models, and a skirt can slowly creep up
+- With the default settings hair hangs a bit low and swings a bit wide. Raise 飘逸 if it hangs too low, lower 甩动幅度上限 if it swings too far
+- In Unreal, branching strands are slightly off when Blend Weight is below 1
 
-If you import with mmd_tools, don't build its physics.
+## Using it in Blender
 
-See [hosts/blender](hosts/blender/README.md) for the settings and for moving projects from 0.1.1.
+### Installing
 
-## Unreal Engine 5
+Download `miyura_blender-0.1.2-windows-x64.zip` from [Releases](https://github.com/amamegurine/Miyura/releases). In Blender open `Edit > Preferences > Get Extensions` and choose `Install from Disk` in the menu at the top right.
 
-The plugin has to be built from source. See [Building and testing](#building-and-testing) for the tools you need.
+If you have an older version, remove it and restart Blender before installing the new one.
+
+### Basic steps
+
+![The Miyura panel in Blender](assets/blender_panel.png)
+
+1. Import the model and its animation, select the armature, press `N` in the 3D viewport and open the Miyura tab
+2. Click 分析骨架 (analyze). The hair and skirts it found are listed under 物理分组 (groups)
+3. Click 实时预览 (live preview) and play the timeline. If the panel warns about skipped frames, click the button next to the warning. The physics needs every frame
+4. Adjust the feel under 物理手感
+5. Click 烘焙动画 (bake). The result is written as keyframes over the scene's frame range. 清除烘焙 (clear bake) removes them again
+
+The hair and skirt bones should not have keyframes of their own. Animate the body: head, hips and so on. If the model has a non-uniform scale, apply it first.
+
+### Adjusting the feel
+
+Hair and ribbons have four settings:
+
+| Setting | |
+|---|---|
+| 硬 ↔ 软 (stiff to soft) | Softer hair swings more slowly |
+| 停得干脆 (settle) | Higher values stop without swinging back and forth |
+| 飘逸 (float) | Higher values feel lighter and follow the movement with a wider swing |
+| 甩动幅度上限 (swing limit) | How far each segment may bend |
+
+For skirts and capes, choose a fabric. The detailed settings are in 专业模式 (pro mode).
+
+Groups of the same kind share their settings. To change only one of them, click 单独调这组 first.
+
+Wind and ground are under 地面与风场.
+
+### When it picks the wrong bones
+
+Turn on 专业模式 (pro mode) and select bones in pose mode. 选中骨加起点 adds a chain it missed, 排除选中骨 leaves out one that should not move. Then analyze again. To stop a group from colliding with the body, untick 参与碰撞.
+
+If the bone names make no sense, try 纯拓扑识别. It looks only at the skeleton and the skin weights.
+
+### PMX and VRM
+
+When you import a PMX model with mmd_tools, don't build its physics. Just analyze. To keep the rigid body groups and joints of the model, turn on PMX 刚体接管 in pro mode. The spring and damping values of the rigid bodies are not carried over.
+
+For VRM, turn on 读取 VRM 弹簧骨 in pro mode and pick the original `.vrm` file to read its spring bones and colliders.
+
+### Cuts
+
+On a frame where the character teleports or the camera cuts, click 当前帧设切镜 in pro mode. Otherwise the hair gets dragged across.
+
+All settings are described in the [add-on README](hosts/blender/README.md).
+
+## Using it in Unreal Engine 5
+
+Install the tools listed under [Building](#building), then run:
 
 ```bat
 tools\build.cmd msvc Release
@@ -52,52 +119,94 @@ tools\build_ue5_plugin.cmd
 ```
 
 1. Copy `build\ue5_pkg\MiyuraUE` to the `Plugins` folder of your project
-2. Create a Miyura Rig Asset, set its Source Mesh and press Analyze
-3. Add a Miyura Chain Physics node to your Animation Blueprint and pick the asset
+2. Create a Data Asset of the class Miyura Rig Asset, set its Source Mesh and press Analyze
+3. In the Animation Blueprint, put a Miyura Chain Physics node after your pose and set its Rig Asset
 
-See [hosts/ue5](hosts/ue5/README.md) for details.
+Wind, time scale and blend weight are inputs of the node. Use Reset Dynamics on camera cuts and teleports.
+
+If the engine is not in the default location, set the environment variable `UE_ROOT`. There is more in the [plugin README](hosts/ue5/README.md).
+
+You can take a setup from Blender to Unreal. Click 导出 .miyura in pro mode, then import the file in the Rig Asset. Both sides need the same model.
 
 ## C API
 
-To use it in your own program you need `miyura.dll` and the presets in `rig/presets/`. The header is [miyura_rig.h](rig/include/miyura_rig/miyura_rig.h). The calls go roughly like this:
+You need `miyura.dll` and the two JSON files in `rig/presets/`. The header is [miyura_rig.h](rig/include/miyura_rig/miyura_rig.h). In C, compile it as C11. Error checks are left out here:
 
 ```c
-miyura_rig_create
-miyura_rig_load_rules / miyura_rig_load_presets   /* JSON from rig/presets/ */
-miyura_rig_set_host_convention                    /* axes, units, matrix order */
-miyura_rig_load_skeleton
-miyura_rig_set_world_up
-miyura_rig_set_skin                               /* optional, makes body colliders from the mesh */
-miyura_rig_discover_chains
-miyura_rig_build_model
-miyura_rig_session_config_default
-miyura_rig_session_create
-miyura_rig_session_step_online                    /* once per frame */
+#include "miyura_rig/miyura_rig.h"
+
+MiyuraRigContext* rig;
+miyura_rig_create(&rig);
+miyura_rig_load_presets(rig, presets, presets_len, &err);
+miyura_rig_load_rules(rig, rules, rules_len, &err);
+
+/* This program is right-handed, Y up, in metres. For others, change axis_map and unit_scale */
+MiyuraRigHostConvention host = {sizeof host};
+host.axis_map[0] = host.axis_map[4] = host.axis_map[8] = 1.0;
+host.unit_scale = 1.0;
+miyura_rig_set_host_convention(rig, &host, &err);
+
+MiyuraRigSkeletonDesc skeleton = {sizeof skeleton};
+skeleton.bone_count = bone_count;
+skeleton.bones = bones;                  /* name and parent */
+skeleton.rest_matrices = rest;           /* one 4x4 per bone, row-major */
+skeleton.head_positions = heads;
+skeleton.tail_positions = tails;
+miyura_rig_load_skeleton(rig, &skeleton, &err);
+
+miyura_rig_discover_chains(rig, 0, &err);
+MiyuraRigBuildOptions options = {sizeof options};
+miyura_rig_build_model(rig, &options, &err);
+
+MiyuraRigSessionConfig config;
+MiyuraRigSession* session;
+miyura_rig_session_config_default(&config);
+miyura_rig_session_create(rig, &config, &session, &err);
+
+/* Every frame: animated bone matrices in, local rotations of the simulated bones out */
+MiyuraRigStepOptions step;
+miyura_rig_step_options_default(&step);
+step.dt_seconds = dt;
+step.frame_index = frame;
+miyura_rig_session_step_online(session, matrices, NULL, &step, rotations, positions, &err);
 ```
 
-[test_rig_abi_c.c](tests/test_rig_abi_c.c) is an example in plain C. If you only want the solver, see [miyura.h](include/miyura/miyura.h).
+To fit the colliders to the mesh, call `miyura_rig_set_skin` before looking for chains. `miyura_rig_session_get_output_bones` tells you which bone each output row belongs to. A complete example that compiles is in [test_rig_abi_c.c](tests/test_rig_abi_c.c).
 
-## Building and testing
+If you only want the solver and build the model yourself, use `miyura_kernel.dll` and [miyura.h](include/miyura/miyura.h).
 
-You need Visual Studio 2022 with the C++ desktop workload, CMake 3.20 or later and Python 3.
+## Building
 
-`tools\build.cmd` builds everything and runs the tests. The first argument is `msvc` or `clang`. The Blender tests need NumPy. To package the Blender add-on yourself, run `tools\package_blender.cmd` afterwards. The zip ends up in `build\dist`.
+You need:
 
-## Changes in 0.1.2
+- Visual Studio 2022 with the C++ desktop workload
+- CMake 3.20 or later
+- Python 3, and NumPy for the Blender tests
 
-- Hair strands are solved as a whole
-- Skirts and capes use a cloth solver
-- Hair and skirts settle when the body stops
-- New file format `miyura.asset/3`. v2 files still work, v1 files need migration
+```bat
+tools\build.cmd msvc Release
+```
 
-## Known issues
+This builds everything and runs the tests. The DLLs end up in `build\msvc\Release`. Use `clang` instead of `msvc` to build with clang-cl.
 
-- In high kicks, deep lunges and full squats a skirt can get stuck between the legs or show the knees
-- Some skirts stretch near the knee in deep lunges
-- Very dense hair can shake for a moment after a sudden stop
-- With the default settings hair hangs a bit low and swings a bit wide
-- In Unreal, branching strands are slightly off when Blend Weight is below 1
+To package the Blender add-on yourself, run `tools\package_blender.cmd` afterwards. The zip ends up in `build\dist`.
+
+## Upgrading from 0.1.1
+
+- Hair strands are solved in one piece now, and skirts and capes became cloth, so the motion will look different
+- Hair and skirts settle when the body stops instead of floating on
+- When you open an old project in Blender, the panel says it found 0.1.1 data. Click 迁移 0.1.1 数据 to convert it. The original data stays in the scene
+- New `.miyura` files are `miyura.asset/3`. v2 files still work, v1 files need migration
+- If a shot is half done, finish it with 0.1.1
 
 ## License
 
-The source is MPL-2.0. Headers, schemas, examples and presets are MIT, the Blender add-on is GPL-3.0-or-later and the documentation is CC-BY-4.0. The demo GIF is all rights reserved. See [COPYRIGHT.md](COPYRIGHT.md).
+| | License |
+|---|---|
+| Solver, Unreal plugin, tests and tools | MPL-2.0 |
+| Headers, schemas, examples and presets | MIT |
+| Blender add-on | GPL-3.0-or-later |
+| Documentation | CC-BY-4.0 |
+| Pictures in `assets/` | All rights reserved |
+
+See [COPYRIGHT.md](COPYRIGHT.md) for details.
