@@ -33,14 +33,7 @@ MikuMikuDance にはまだ対応していません（対応予定）。PMX モ�
 
 ## Blender
 
-Visual Studio 2022（C++ デスクトップ開発）、CMake 3.20 以降、Python 3 が必要です。まずアドオンをビルドします。
-
-```bat
-tools\build.cmd msvc Release
-tools\package_blender.cmd
-```
-
-1. Blender の「プリファレンス > エクステンションを入手」で「ディスクからインストール」を選び、`build\dist` にある zip を指定
+1. [Releases](https://github.com/amamegurine/Miyura/releases) から `miyura_blender-0.1.2-windows-x64.zip` をダウンロードし、Blender の「プリファレンス > エクステンションを入手」で「ディスクからインストール」を選ぶ。旧バージョンがある場合は、先に削除して Blender を再起動
 2. モーション付きのモデルを読み込み、アーマチュアを選択して `N` キーで Miyura パネルを開く
 3. `分析骨架`（解析）、`实时预览`（プレビュー）の順にクリック
 4. よければ `烘焙动画`（ベイク）をクリック
@@ -50,6 +43,8 @@ mmd_tools で読み込んだモデルでは、mmd_tools の物理演算はビル
 設定の説明と 0.1.1 からの移行は [hosts/blender](hosts/blender/README.md) を見てください。
 
 ## Unreal Engine 5
+
+プラグインは自分でビルドする必要があります。必要なツールは[ビルドとテスト](#ビルドとテスト)を見てください。
 
 ```bat
 tools\build.cmd msvc Release
@@ -84,7 +79,9 @@ C のサンプルは [test_rig_abi_c.c](tests/test_rig_abi_c.c) にあります�
 
 ## ビルドとテスト
 
-`tools\build.cmd` はビルドしたあとテストも実行します。最初の引数は `msvc` か `clang` です。Blender 関連のテストには NumPy が必要です。
+Visual Studio 2022（C++ デスクトップ開発）、CMake 3.20 以降、Python 3 が必要です。
+
+`tools\build.cmd` はビルドしたあとテストも実行します。最初の引数は `msvc` か `clang` です。Blender 関連のテストには NumPy が必要です。Blender アドオンを自分でパッケージするときは、続けて `tools\package_blender.cmd` を実行します。zip は `build\dist` にできます。
 
 ## 0.1.2 の変更点
 

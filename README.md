@@ -33,14 +33,7 @@ MikuMikuDance is not supported yet, but planned. For now you can import PMX mode
 
 ## Blender
 
-You need Visual Studio 2022 with the C++ desktop workload, CMake 3.20 or later and Python 3. Build the add-on first:
-
-```bat
-tools\build.cmd msvc Release
-tools\package_blender.cmd
-```
-
-1. In Blender, go to `Preferences > Get Extensions`, choose `Install from Disk` and pick the zip in `build\dist`
+1. Download `miyura_blender-0.1.2-windows-x64.zip` from [Releases](https://github.com/amamegurine/Miyura/releases). In Blender, go to `Preferences > Get Extensions` and choose `Install from Disk`. If you have an older version, remove it and restart Blender first
 2. Import a model with animation, select the armature and press `N` to open the Miyura panel
 3. Click `分析骨架` (analyze), then `实时预览` (live preview)
 4. When it looks right, click `烘焙动画` (bake)
@@ -50,6 +43,8 @@ If you import with mmd_tools, don't build its physics.
 See [hosts/blender](hosts/blender/README.md) for the settings and for moving projects from 0.1.1.
 
 ## Unreal Engine 5
+
+The plugin has to be built from source. See [Building and testing](#building-and-testing) for the tools you need.
 
 ```bat
 tools\build.cmd msvc Release
@@ -84,7 +79,9 @@ miyura_rig_session_step_online                    /* once per frame */
 
 ## Building and testing
 
-`tools\build.cmd` builds everything and runs the tests. The first argument is `msvc` or `clang`. The Blender tests need NumPy.
+You need Visual Studio 2022 with the C++ desktop workload, CMake 3.20 or later and Python 3.
+
+`tools\build.cmd` builds everything and runs the tests. The first argument is `msvc` or `clang`. The Blender tests need NumPy. To package the Blender add-on yourself, run `tools\package_blender.cmd` afterwards. The zip ends up in `build\dist`.
 
 ## Changes in 0.1.2
 

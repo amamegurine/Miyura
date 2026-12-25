@@ -33,14 +33,7 @@ MikuMikuDance 还不支持，计划中。PMX 模型可以先导入 Blender 用�
 
 ## Blender
 
-需要 Visual Studio 2022（C++ 桌面开发）、CMake 3.20 以上和 Python 3。先编译打包：
-
-```bat
-tools\build.cmd msvc Release
-tools\package_blender.cmd
-```
-
-1. 在 Blender 的“偏好设置 > 获取扩展”里选“从磁盘安装”，选中 `build\dist` 里的 zip
+1. 从 [Releases](https://github.com/amamegurine/Miyura/releases) 下载 `miyura_blender-0.1.2-windows-x64.zip`，在 Blender 的“偏好设置 > 获取扩展”里选“从磁盘安装”。装过旧版的先卸载，再重启 Blender
 2. 导入带动作的模型，选中骨架，按 `N` 打开 Miyura 面板
 3. 点“分析骨架”，再点“实时预览”
 4. 觉得可以了就点“烘焙动画”
@@ -50,6 +43,8 @@ tools\package_blender.cmd
 参数说明和 0.1.1 工程的迁移见 [hosts/blender](hosts/blender/README.md)。
 
 ## 虚幻引擎 5
+
+插件要自己编译，需要的工具见[编译和测试](#编译和测试)。
 
 ```bat
 tools\build.cmd msvc Release
@@ -84,7 +79,9 @@ miyura_rig_session_step_online                    /* 每帧调用一次 */
 
 ## 编译和测试
 
-`tools\build.cmd` 会编译并跑一遍测试，第一个参数可以是 `msvc` 或 `clang`。Blender 部分的测试需要 NumPy。
+需要 Visual Studio 2022（C++ 桌面开发）、CMake 3.20 以上和 Python 3。
+
+`tools\build.cmd` 会编译并跑一遍测试，第一个参数可以是 `msvc` 或 `clang`。Blender 部分的测试需要 NumPy。要自己打 Blender 的安装包，再运行 `tools\package_blender.cmd`，zip 在 `build\dist` 里。
 
 ## 0.1.2 更新
 
