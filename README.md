@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 Miyura is a physics solver for the hair, skirts, ribbons, capes and accessories of 3D characters.
 
-In Blender you import a model with its animation, click analyze, play the timeline to see the result, and bake it to keyframes when you like it. In Unreal Engine 5 it is a node in the Animation Blueprint. Both use the same solver, which you can also call from your own program through a C API.
+It is a C library that is not tied to any one program, so you can use it in your own engine or tools. Plugins for Blender and Unreal Engine 5 are included. In Blender you import a model with its animation, click analyze, play the timeline to see the result, and bake it to keyframes when you like it. In Unreal it is a node in the Animation Blueprint.
 
 > [!NOTE]
 > Still in development. The API, file format and results may change between versions, and big movements can still clip. See [Known issues](#known-issues).
@@ -40,6 +40,7 @@ On an i7-12700K most models take less than 1 ms per frame, the heaviest about 8 
 | System | Windows x64 | |
 | Blender | 4.5 or later | Tested on 4.5.5 and 5.3.1. The panel is in Chinese only |
 | Unreal Engine | 5.8 | Tested on 5.8.3. You have to build the plugin yourself |
+| Other engines and tools | | Through the [C API](#c-api) |
 
 Models can come from PMX, VRM (0.x and 1.0) or FBX. Anything with an armature and a skinned mesh in Blender should work.
 
