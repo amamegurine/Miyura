@@ -39,7 +39,7 @@ On an i7-12700K most models take less than 1 ms per frame, the heaviest about 8 
 |---|---|---|
 | System | Windows x64 | |
 | Blender | 4.5 or later | Tested on 4.5.5 and 5.3.1. The panel is in Chinese only |
-| Unreal Engine | 5.8 | Tested on 5.8.3. You have to build the plugin yourself |
+| Unreal Engine | 5.8 | Tested on 5.8.3 and 5.8.4. You have to build the plugin yourself |
 | Other engines and tools | | Through the [C API](#c-api) |
 
 Models can come from PMX, VRM (0.x and 1.0) or FBX. Anything with an armature and a skinned mesh in Blender should work.
@@ -122,6 +122,8 @@ tools\build_ue5_plugin.cmd
 1. Copy `build\ue5_pkg\MiyuraUE` to the `Plugins` folder of your project
 2. Create a Data Asset of the class Miyura Rig Asset, set its Source Mesh and press Analyze
 3. In the Animation Blueprint, put a Miyura Chain Physics node after your pose and set its Rig Asset
+
+Adjust the feel of the hair under Feel in the Rig Asset. It has the same four settings as Blender: Soft, Settle, Float and Swing Limit. For skirts and capes, choose a fabric under Presets. Changes show up right away, also while playing.
 
 Wind, time scale and blend weight are inputs of the node. Use Reset Dynamics on camera cuts and teleports.
 

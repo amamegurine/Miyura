@@ -242,7 +242,7 @@ MIYURA_API MiyuraStatus miyura_query_identity(const MiyuraInstance* inst, Miyura
     const bool v2 = miyura::is_v2_compatible(inst);
     out->profile_version = inst->profile_version;
     out->run_mode = inst->run_mode;
-    out->snapshot_format = frozen ? MIYURA_SNAPSHOT_FORMAT_SOYOGIST
+    out->snapshot_format = frozen ? MIYURA_SNAPSHOT_FORMAT_V1
                                   : (v2 ? MIYURA_SNAPSHOT_FORMAT_V2 : MIYURA_SNAPSHOT_FORMAT_V3);
     out->state_layout_version = frozen ? 0u : 1u;
     out->extension_count = frozen ? 0u : static_cast<uint32_t>(inst->extensions.size());

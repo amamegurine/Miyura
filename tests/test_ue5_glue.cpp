@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
+#include <xmmintrin.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -502,6 +504,77 @@ TEST(two_runtimes_give_bit_identical_output) {
     const std::vector<float> qa = run(a, ch.rig.sk, 40, 0.8);
     const std::vector<float> qb = run(b, ch.rig.sk, 40, 0.8);
     CHECK(!qa.empty() && bit_equal(qa, qb));
+}
+
+// The editor and packaged games run animation threads with FTZ / DAZ on (seen in UE 5.8.4). The library refuses to compute there, so
+// every call sets the default mode and hands the caller's back.
+TEST(feel_sliders_match_the_blender_panel) {
+    namespace mh = MiyuraHost;
+    // values of hosts/blender/miyura_blender/tiers.py: slider -> stiffness (zeta 1), damping at 10 /s, gravity, inertia
+    const double table[4][5] = {{0.0, 34.9066, 10.0, 1.0, 0.5}, {0.25, 21.7235, 12.5, 0.85, 0.625}, {0.5, 13.5193, 15.0, 0.7, 0.75}, {1.0, 5.236, 20.0, 0.4, 1.0}};
+    for (const double* r : table) {
+        mh::FeelFields f;
+        f.stiffness = 10.0;
+        f.damping = 20.0;
+        mh::SetFeelSoft(f, r[0]);
+        CHECK(std::fabs(f.stiffness - r[1]) < 1e-4 && std::fabs(f.damping - 2.0 * r[1]) < 2e-4);
+        f.stiffness = 10.0;
+        mh::SetFeelSettle(f, r[0]);
+        CHECK(std::fabs(f.damping - r[2]) < 1e-4);
+        mh::SetFeelFloat(f, r[0]);
+        CHECK(std::fabs(f.gravity - r[3]) < 1e-9 && std::fabs(f.inertia - r[4]) < 1e-9);
+        for (int k = 0; k < 3; ++k) {
+            mh::SetFeelSwing(f, k);
+            mh::SetFeelSoft(f, r[0]);
+            mh::SetFeelSettle(f, 1.0 - r[0]);
+            const mh::FeelSliders s = mh::SlidersOf(f);
+            CHECK(std::fabs(s.soft - r[0]) < 1e-4 && std::fabs(s.settle - (1.0 - r[0])) < 1e-4 && std::fabs(s.floaty - r[0]) < 1e-4 && s.swing == k);
+            CHECK(!s.customSoft && !s.customSettle && !s.customFloat && !s.customSwing);
+        }
+    }
+    // the shipped long_hair: 0.1975 / 0.8 / 0.75 / medium, its inertia 0.6 is off the Float slider
+    mh::FeelFields h;
+    h.stiffness = 24.0; h.damping = 43.2; h.gravity = 0.55; h.inertia = 0.6; h.cone = 0.7; h.softness = 0.6;
+    const mh::FeelSliders s = mh::SlidersOf(h);
+    CHECK(std::fabs(s.soft - 0.1975) < 1e-4 && std::fabs(s.settle - 0.8) < 1e-9 && std::fabs(s.floaty - 0.75) < 1e-9 && s.swing == 1);
+    CHECK(!s.customSoft && !s.customSettle && s.customFloat && !s.customSwing);
+    // back to the shipped preset, one slider at a time
+    mh::FeelFields m = h;
+    mh::SetFeelSoft(m, 0.9);
+    mh::SetFeelSettle(m, 0.2);
+    mh::SetFeelFloat(m, 0.1);
+    mh::SetFeelSwing(m, 2);
+    for (int k = 0; k < 4; ++k) CHECK(!mh::SameFeel(m, h, k) && mh::SameFeel(h, h, k));
+    mh::CopyFeel(m, h, 0);
+    CHECK(m.stiffness == h.stiffness && std::fabs(mh::SlidersOf(m).settle - 0.2) < 1e-4 && mh::SameFeel(m, h, 0) && !mh::SameFeel(m, h, 1));
+    for (int k = 1; k < 4; ++k) mh::CopyFeel(m, h, k);
+    CHECK(m.stiffness == h.stiffness && std::fabs(m.damping - h.damping) < 1e-9 && m.gravity == h.gravity && m.inertia == h.inertia && m.cone == h.cone &&
+          m.softness == h.softness);
+    h.cone = -1.0;  // not a single number in the document
+    CHECK(mh::SlidersOf(h).customSwing);
+}
+
+TEST(flushed_denormals_on_the_calling_thread_change_nothing) {
+    const Character ch = make_character();
+    MiyuraHost::RigRuntime a, b;
+    CHECK(a.Build(make_input(ch.rig.sk)).Ok());
+    const std::vector<float> qa = run(a, ch.rig.sk, 40, 0.8);
+    const unsigned int saved = _mm_getcsr(), flushed = saved | (1u << 15) | (1u << 6);  // FTZ | DAZ
+    _mm_setcsr(flushed);
+    const bool built = b.Build(make_input(ch.rig.sk)).Ok();
+    const unsigned int after_build = _mm_getcsr();
+    const std::vector<float> qb = run(b, ch.rig.sk, 40, 0.8);
+    const bool warm = b.Warmup(4u).Ok(), ground = b.SetGround(true, 0.0, 1.0).Ok();
+    std::vector<uint8_t> state;
+    const bool kept = b.SaveState(state).Ok() && b.LoadState(state).Ok();
+    std::string doc;
+    const bool exported = b.ExportAsset(doc).Ok();
+    const unsigned int after = _mm_getcsr();
+    _mm_setcsr(saved);
+    CHECK(built && warm && ground && kept && exported);
+    CHECK(!qa.empty() && bit_equal(qa, qb));
+    const unsigned int mode = (1u << 15) | (1u << 6) | (3u << 13);
+    CHECK((after_build & mode) == (flushed & mode) && (after & mode) == (flushed & mode));
 }
 
 TEST(wind_in_unreal_axes_moves_the_hair_and_flips_with_the_sign) {

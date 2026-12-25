@@ -6,7 +6,7 @@
 |---|---|
 | Version | Plugin 0.1.2, Rig ABI 2.1 (core ABI 2.1) |
 | Assets | Reads and writes `miyura.asset/3` (compact and full); reads `/2`; `/1` goes through migration |
-| Engine | UE 5.8; tested on 5.8.3 |
+| Engine | UE 5.8; tested on 5.8.3 and 5.8.4 |
 | Platform | Win64 |
 | License | MPL-2.0 |
 
@@ -63,6 +63,7 @@ Details categories of the Rig Asset:
 | Category | Contents |
 |---|---|
 | Host | Bone axis, reference origin, world up |
+| Feel | Soft, Settle, Float and Swing Limit for each chain preset (hair, ribbons, accessories), the same sliders as in the Blender panel; reset. Changes reach a running preview at once |
 | Rules, Presets | Naming rules, presets, fabric tier, preset status |
 | Manual | Topology-only recognition, chain roots to add or exclude, per-chain overrides and filters (collision layers, node exclusion) |
 | Colliders | Mesh fit, collider overrides, disable by zone, disable all and restore, native bone-attached and world colliders |

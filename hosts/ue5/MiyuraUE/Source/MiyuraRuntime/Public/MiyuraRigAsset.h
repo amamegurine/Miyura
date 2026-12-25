@@ -35,6 +35,36 @@ enum class EMiyuraFabricTier : uint8
 };
 
 /** Direction of a bone segment in the skeleton's local frame (values match the rig enum). */
+/** How far each segment may bend */
+UENUM(BlueprintType)
+enum class EMiyuraSwing : uint8
+{
+	Small = 0 UMETA(DisplayName = "Small (0.5 rad)"),
+	Medium = 1 UMETA(DisplayName = "Medium (0.7 rad)"),
+	Large = 2 UMETA(DisplayName = "Large (1.0 rad)")
+};
+
+/** The feel of one chain preset: the four sliders of the Blender panel. They read and write Presets Json. */
+USTRUCT(BlueprintType)
+struct MIYURARUNTIME_API FMiyuraFeel
+{
+	GENERATED_BODY()
+	UPROPERTY(VisibleAnywhere, Category = "Miyura") FName Preset;
+	/** 0 stiff .. 1 soft: softer hair swings more slowly */
+	UPROPERTY(EditAnywhere, Category = "Miyura", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", Delta = "0.01")) float Soft = 0.0f;
+	/** Higher values stop without swinging back and forth */
+	UPROPERTY(EditAnywhere, Category = "Miyura", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", Delta = "0.01")) float Settle = 0.0f;
+	/** Higher values feel lighter and follow the movement with a wider swing */
+	UPROPERTY(EditAnywhere, Category = "Miyura", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", Delta = "0.01")) float Float = 0.0f;
+	/** How far each segment may bend */
+	UPROPERTY(EditAnywhere, Category = "Miyura") EMiyuraSwing SwingLimit = EMiyuraSwing::Small;
+	/** Bit k = slider k (soft, settle, float, swing limit): its preset values lie off the scale, moving it overwrites them */
+	UPROPERTY() uint8 Custom = 0;
+	/** Bit k = slider k differs from the shipped preset */
+	UPROPERTY() uint8 Changed = 0;
+	UPROPERTY() FString Label;
+};
+
 UENUM(BlueprintType)
 enum class EMiyuraBoneAxis : uint8
 {
@@ -252,11 +282,11 @@ public:
 	FVector WorldUp = FVector(0.0, 0.0, 1.0);
 
 	/** Naming rules (rig/presets/naming_rules.json, schema_version 2) */
-	UPROPERTY(EditAnywhere, Category = "Rules", meta = (MultiLine = "true"))
+	UPROPERTY(EditAnywhere, Category = "Rules", AdvancedDisplay, meta = (MultiLine = "true"))
 	FString RulesJson;
 
 	/** Preset library (rig/presets/default_presets.json, schema_version 2) */
-	UPROPERTY(EditAnywhere, Category = "Presets", meta = (MultiLine = "true"))
+	UPROPERTY(EditAnywhere, Category = "Presets", AdvancedDisplay, meta = (MultiLine = "true"))
 	FString PresetsJson;
 
 	UPROPERTY(EditAnywhere, Category = "Presets")
@@ -387,6 +417,14 @@ public:
 	FString PresetsStatus;
 
 #if WITH_EDITORONLY_DATA
+	/** Feel of the chain presets (hair, ribbons, accessories), the same sliders as in Blender. Skirts and capes take Fabric Tier.
+	 *  Changes reach a running preview at once. No effect while Asset Text is set. */
+	UPROPERTY(EditAnywhere, EditFixedSize, Transient, Category = "Feel", meta = (TitleProperty = "Preset"))
+	TArray<FMiyuraFeel> Feel;
+
+	/** Chain presets the last Analyze used; the panel shows these first */
+	UPROPERTY() TArray<FName> UsedPresets;
+
 	UPROPERTY(EditAnywhere, Category = "Files", meta = (FilePathFilter = "miyura|json"))
 	FFilePath ImportFile;
 
@@ -424,6 +462,14 @@ public:
 #endif
 
 #if WITH_EDITOR
+	/** Feel of every chain preset back to the shipped values; the other preset fields stay */
+	UFUNCTION(CallInEditor, Category = "Feel", meta = (DisplayName = "Reset Feel"))
+	void ResetFeel();
+	/** One slider (0 soft, 1 settle, 2 float, 3 swing limit) back to the shipped preset */
+	void ResetFeelSlider(FName Preset, int32 Slider);
+	/** The list of presets, or which of them are used, changed */
+	FSimpleMulticastDelegate OnFeelLayoutChanged;
+
 	/** Read ImportFile: a `.miyura` goes to AssetText, anything else is taken as a presets document */
 	UFUNCTION(CallInEditor, Category = "Files")
 	void ImportPresetsFromFile();
@@ -519,12 +565,20 @@ public:
 	virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
 #endif
 
 private:
 	/** Presets text with the chosen fabric tier on every cloth-sheet preset; OutError set when the document is unusable */
 	FString BuildEffectivePresetsJson(FString* OutError = nullptr) const;
 	static bool LoadPluginDefaultText(const TCHAR* FileName, FString& Out);
+#if WITH_EDITORONLY_DATA
+	static const TMap<FName, MiyuraHost::FeelFields>& ShippedFeel();
+	/** Feel from Presets Json */
+	void ReadFeel();
+	/** The sliders of Feel that differ from what Presets Json gives, written into it */
+	void WriteFeel();
+#endif
 
 	mutable FCriticalSection SnapshotLock;
 	FMiyuraSnapshotPtr Snapshot;

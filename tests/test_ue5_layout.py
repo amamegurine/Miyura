@@ -93,7 +93,7 @@ for dp, _, fs in os.walk(os.path.join(plugin_dir, "Source")):
 
 glue = read(os.path.join(glue_dir, "Public", "MiyuraRigGlue.h"))
 includes = re.findall(r'#\s*include\s*[<"]([^>"]+)[>"]', glue)
-std_ok = {"algorithm", "cstdint", "cstdio", "cstring", "string", "unordered_map", "utility", "vector"}
+std_ok = {"algorithm", "cfloat", "cmath", "cstdint", "cstdio", "cstring", "string", "unordered_map", "utility", "vector"}
 for inc in includes:
     check(inc in std_ok or inc == "miyura_rig/miyura_rig.h", "MiyuraRigGlue.h may include only the public rig header and the standard library: " + inc)
 check("miyura_rig/miyura_rig.h" in includes, "MiyuraRigGlue.h must include the public rig header")

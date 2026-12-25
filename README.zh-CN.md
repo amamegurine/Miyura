@@ -39,7 +39,7 @@ Miyura 给 3D 角色的头发、裙子、丝带、披风和饰品算物理。
 |---|---|---|
 | 系统 | Windows x64 | |
 | Blender | 4.5 以上 | 在 4.5.5 和 5.3.1 上测过，面板只有中文 |
-| 虚幻引擎 | 5.8 | 在 5.8.3 上测过，要自己编译 |
+| 虚幻引擎 | 5.8 | 在 5.8.3 和 5.8.4 上测过，要自己编译 |
 | 其他引擎或工具 | | 用 [C 接口](#c-接口)自己接 |
 
 模型可以是 PMX、VRM（0.x 和 1.0）、FBX，只要在 Blender 里有骨架和蒙皮就行。
@@ -122,6 +122,8 @@ tools\build_ue5_plugin.cmd
 1. 把 `build\ue5_pkg\MiyuraUE` 复制到项目的 `Plugins` 文件夹
 2. 新建一个 Data Asset，类型选 Miyura Rig Asset，设好 Source Mesh，点 Analyze
 3. 在动画蓝图里，把 Miyura Chain Physics 节点接在原来的姿势后面，Rig Asset 选刚才建的资产
+
+头发的手感在 Rig Asset 的 Feel 里调，和 Blender 是同样的四项：Soft 是软硬，Settle 是停得干不干脆，Float 是飘逸，Swing Limit 是甩动幅度上限。裙子和披风在 Presets 里选面料。运行时改也会马上生效。
 
 风、时间缩放和权重都是节点的输入。切镜头或者传送角色时，用 Reset Dynamics 重置一次。
 

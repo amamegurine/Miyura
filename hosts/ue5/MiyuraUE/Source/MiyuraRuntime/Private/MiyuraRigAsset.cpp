@@ -235,6 +235,10 @@ void UMiyuraRigAsset::RefreshExtensionList()
 void UMiyuraRigAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, Feel))
+	{
+		WriteFeel();
+	}
 	RefreshSnapshot();
 	const FName Prop = PropertyChangedEvent.GetPropertyName();
 	if (Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, AssetText) || Prop == GET_MEMBER_NAME_CHECKED(UMiyuraRigAsset, SourceMesh))
@@ -556,6 +560,264 @@ void UMiyuraRigAsset::ResetSessionToLibraryDefaults()
 	RefreshSnapshot();
 }
 
+#if WITH_EDITORONLY_DATA
+namespace
+{
+	// Numbers stay the text they were, so writing a slider leaves the rest of the document as it is
+	TSharedPtr<FJsonObject> ParsePresets(const FString& Text)
+	{
+		TSharedPtr<FJsonObject> Root;
+		const TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(Text);
+		return FJsonSerializer::Deserialize(Reader, Root, FJsonSerializer::EFlags::StoreNumbersAsStrings) ? Root : nullptr;
+	}
+
+	/** (name, object) of every preset a chain solver runs, in document order */
+	TArray<TPair<FName, TSharedPtr<FJsonObject>>> ChainPresets(const TSharedPtr<FJsonObject>& Root)
+	{
+		TArray<TPair<FName, TSharedPtr<FJsonObject>>> Out;
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (Root.IsValid() && Root->TryGetArrayField(TEXT("presets"), List) && List)
+		{
+			for (const TSharedPtr<FJsonValue>& V : *List)
+			{
+				const TSharedPtr<FJsonObject> P = V.IsValid() ? V->AsObject() : nullptr;
+				FString Name, Kind;
+				if (P.IsValid() && P->TryGetStringField(TEXT("name"), Name) && P->TryGetStringField(TEXT("solver_kind"), Kind) &&
+				    Kind.StartsWith(TEXT("chain.")))
+				{
+					Out.Emplace(FName(*Name), P);
+				}
+			}
+		}
+		return Out;
+	}
+
+	struct FFeelKey
+	{
+		const TCHAR* Object;
+		const TCHAR* Key;
+		double MiyuraHost::FeelFields::*Member;
+	};
+	const FFeelKey GFeelKeys[] = {
+		{TEXT("chain"), TEXT("stiffness_rate"), &MiyuraHost::FeelFields::stiffness},
+		{TEXT("chain"), TEXT("damping_rate"), &MiyuraHost::FeelFields::damping},
+		{TEXT("chain"), TEXT("gravity_scale"), &MiyuraHost::FeelFields::gravity},
+		{TEXT("chain"), TEXT("root_linear_inertia_scale"), &MiyuraHost::FeelFields::inertia},
+		{TEXT("nodes"), TEXT("cone_limit_rad"), &MiyuraHost::FeelFields::cone},
+		{TEXT("chain"), TEXT("angle_limit_softness"), &MiyuraHost::FeelFields::softness},
+	};
+
+	MiyuraHost::FeelFields FeelFieldsOf(const FJsonObject& Preset)
+	{
+		MiyuraHost::FeelFields F;
+		for (const FFeelKey& K : GFeelKeys)
+		{
+			const TSharedPtr<FJsonObject>* Obj = nullptr;
+			if (!Preset.TryGetObjectField(K.Object, Obj) || !Obj || !(*Obj)->HasField(K.Key))
+			{
+				continue;
+			}
+			double V = 0.0;
+			F.*K.Member = (*Obj)->TryGetNumberField(K.Key, V) ? V : -1.0;  // -1: a cone per direction or along the chain
+		}
+		return F;
+	}
+
+	TSharedRef<FJsonObject> SubObject(FJsonObject& Preset, const TCHAR* Key)
+	{
+		const TSharedPtr<FJsonObject>* Obj = nullptr;
+		if (Preset.TryGetObjectField(Key, Obj) && Obj)
+		{
+			return Obj->ToSharedRef();
+		}
+		const TSharedRef<FJsonObject> New = MakeShared<FJsonObject>();
+		Preset.SetObjectField(Key, New);
+		return New;
+	}
+
+	/** The fields that changed, written into the preset */
+	bool PutFeelFields(FJsonObject& Preset, const MiyuraHost::FeelFields& Old, const MiyuraHost::FeelFields& New)
+	{
+		bool bChanged = false;
+		for (const FFeelKey& K : GFeelKeys)
+		{
+			if (New.*K.Member == Old.*K.Member)
+			{
+				continue;
+			}
+			bChanged = true;
+			if (K.Member == &MiyuraHost::FeelFields::cone && New.cone <= 0.0)
+			{
+				SubObject(Preset, K.Object)->RemoveField(K.Key);  // no limit
+			}
+			else
+			{
+				SubObject(Preset, K.Object)->SetField(K.Key, MakeShared<FJsonValueNumberString>(FString::Printf(TEXT("%.6g"), New.*K.Member)));
+			}
+		}
+		return bChanged;
+	}
+
+	FString PresetsText(const TSharedPtr<FJsonObject>& Root)
+	{
+		FString Out;
+		const TSharedRef<TJsonWriter<TCHAR>> Writer = TJsonWriterFactory<TCHAR>::Create(&Out);
+		return FJsonSerializer::Serialize(Root.ToSharedRef(), Writer) ? Out : FString();
+	}
+}
+
+const TMap<FName, MiyuraHost::FeelFields>& UMiyuraRigAsset::ShippedFeel()
+{
+	static const TMap<FName, MiyuraHost::FeelFields> Shipped = []()
+	{
+		TMap<FName, MiyuraHost::FeelFields> Out;
+		FString Text;
+		if (LoadPluginDefaultText(TEXT("default_presets.json"), Text))
+		{
+			for (const TPair<FName, TSharedPtr<FJsonObject>>& P : ChainPresets(ParsePresets(Text)))
+			{
+				Out.Add(P.Key, FeelFieldsOf(*P.Value));
+			}
+		}
+		return Out;
+	}();
+	return Shipped;
+}
+
+void UMiyuraRigAsset::ReadFeel()
+{
+	const TArray<TPair<FName, TSharedPtr<FJsonObject>>> Presets = ChainPresets(ParsePresets(PresetsJson));
+	// in place: the details panel holds on to the elements while a slider is dragged
+	bool bLayout = Feel.Num() != Presets.Num();
+	Feel.SetNum(Presets.Num());
+	for (int32 i = 0; i < Presets.Num(); ++i)
+	{
+		const MiyuraHost::FeelFields Fields = FeelFieldsOf(*Presets[i].Value);
+		const MiyuraHost::FeelSliders S = MiyuraHost::SlidersOf(Fields);
+		FMiyuraFeel& F = Feel[i];
+		bLayout |= F.Preset != Presets[i].Key;
+		F.Preset = Presets[i].Key;
+		Presets[i].Value->TryGetStringField(TEXT("label"), F.Label);
+		F.Soft = static_cast<float>(S.soft);
+		F.Settle = static_cast<float>(S.settle);
+		F.Float = static_cast<float>(S.floaty);
+		F.SwingLimit = static_cast<EMiyuraSwing>(S.swing);
+		F.Custom = static_cast<uint8>((S.customSoft ? 1 : 0) | (S.customSettle ? 2 : 0) | (S.customFloat ? 4 : 0) | (S.customSwing ? 8 : 0));
+		F.Changed = 0;
+		if (const MiyuraHost::FeelFields* D = ShippedFeel().Find(F.Preset))
+		{
+			for (int32 k = 0; k < 4; ++k)
+			{
+				F.Changed |= MiyuraHost::SameFeel(Fields, *D, k) ? 0 : static_cast<uint8>(1 << k);
+			}
+		}
+	}
+	if (bLayout)
+	{
+		OnFeelLayoutChanged.Broadcast();
+	}
+}
+
+void UMiyuraRigAsset::WriteFeel()
+{
+	const TSharedPtr<FJsonObject> Root = ParsePresets(PresetsJson);
+	bool bChanged = false;
+	for (const TPair<FName, TSharedPtr<FJsonObject>>& P : ChainPresets(Root))
+	{
+		const FMiyuraFeel* F = Feel.FindByPredicate([&P](const FMiyuraFeel& X) { return X.Preset == P.Key; });
+		if (!F)
+		{
+			continue;
+		}
+		const MiyuraHost::FeelFields Old = FeelFieldsOf(*P.Value);
+		const MiyuraHost::FeelSliders Was = MiyuraHost::SlidersOf(Old);
+		MiyuraHost::FeelFields New = Old;
+		auto Moved = [](float Now, double Before) { return FMath::Abs(static_cast<double>(Now) - Before) > 1.0e-6; };
+		if (Moved(F->Soft, Was.soft)) MiyuraHost::SetFeelSoft(New, F->Soft);
+		if (Moved(F->Settle, Was.settle)) MiyuraHost::SetFeelSettle(New, F->Settle);
+		if (Moved(F->Float, Was.floaty)) MiyuraHost::SetFeelFloat(New, F->Float);
+		if (static_cast<int32>(F->SwingLimit) != Was.swing) MiyuraHost::SetFeelSwing(New, static_cast<int32>(F->SwingLimit));
+		bChanged |= PutFeelFields(*P.Value, Old, New);
+	}
+	const FString Text = bChanged ? PresetsText(Root) : FString();
+	if (!Text.IsEmpty())
+	{
+		PresetsJson = Text;
+	}
+}
+#endif
+
+#if WITH_EDITOR
+void UMiyuraRigAsset::ResetFeel()
+{
+	FString Shipped;
+	if (!LoadPluginDefaultText(TEXT("default_presets.json"), Shipped))
+	{
+		return;
+	}
+	const TSharedPtr<FJsonObject> Root = ParsePresets(PresetsJson);
+	const TArray<TPair<FName, TSharedPtr<FJsonObject>>> Defaults = ChainPresets(ParsePresets(Shipped));
+	for (const TPair<FName, TSharedPtr<FJsonObject>>& P : ChainPresets(Root))
+	{
+		const TPair<FName, TSharedPtr<FJsonObject>>* D = Defaults.FindByPredicate([&P](const auto& X) { return X.Key == P.Key; });
+		if (!D)
+		{
+			continue;
+		}
+		for (const FFeelKey& K : GFeelKeys)
+		{
+			const TSharedPtr<FJsonValue> V = SubObject(*D->Value, K.Object)->TryGetField(K.Key);
+			const TSharedRef<FJsonObject> To = SubObject(*P.Value, K.Object);
+			if (V.IsValid())
+			{
+				To->SetField(K.Key, V);
+			}
+			else
+			{
+				To->RemoveField(K.Key);
+			}
+		}
+	}
+	const FString Text = Root.IsValid() ? PresetsText(Root) : FString();
+	if (!Text.IsEmpty())
+	{
+		Modify();
+		PresetsJson = Text;
+		RefreshSnapshot();
+	}
+}
+
+void UMiyuraRigAsset::ResetFeelSlider(FName Preset, int32 Slider)
+{
+	const MiyuraHost::FeelFields* D = ShippedFeel().Find(Preset);
+	const TSharedPtr<FJsonObject> Root = ParsePresets(PresetsJson);
+	bool bChanged = false;
+	for (const TPair<FName, TSharedPtr<FJsonObject>>& P : ChainPresets(Root))
+	{
+		if (D && P.Key == Preset)
+		{
+			const MiyuraHost::FeelFields Old = FeelFieldsOf(*P.Value);
+			MiyuraHost::FeelFields New = Old;
+			MiyuraHost::CopyFeel(New, *D, Slider);
+			bChanged |= PutFeelFields(*P.Value, Old, New);
+		}
+	}
+	const FString Text = bChanged ? PresetsText(Root) : FString();
+	if (!Text.IsEmpty())
+	{
+		Modify();
+		PresetsJson = Text;
+		RefreshSnapshot();
+	}
+}
+
+void UMiyuraRigAsset::PostEditUndo()
+{
+	Super::PostEditUndo();
+	RefreshSnapshot();
+}
+#endif
+
 void UMiyuraRigAsset::RestoreDefaults()
 {
 	Modify();
@@ -729,6 +991,19 @@ void UMiyuraRigAsset::Analyze()
 		DiagnosticsText = FString::Printf(TEXT("build failed: %s"), *Err);
 		LastReportJson.Empty();
 		return;
+	}
+	TArray<FName> Used;
+	for (const MiyuraHost::ChainSummary& C : Rep.chainList)
+	{
+		if (C.skipReason == 0u && C.sheetIndex < 0 && C.presetIndex >= 0)
+		{
+			Used.AddUnique(FName(*FromUtf8(Rt.PresetName(C.presetIndex))));
+		}
+	}
+	if (Used != UsedPresets)
+	{
+		UsedPresets = Used;
+		OnFeelLayoutChanged.Broadcast();
 	}
 	TArray<FString> Lines;
 	// summary, session identity, chains, declarations whose names were not found (A1)
@@ -1118,6 +1393,9 @@ void UMiyuraRigAsset::RefreshSnapshot()
 {
 	// Game thread only: read the UPROPERTYs, build an immutable snapshot, swap the pointer under the lock
 	++Revision;
+#if WITH_EDITORONLY_DATA
+	ReadFeel();
+#endif
 	TSharedRef<FMiyuraAssetSnapshot, ESPMode::ThreadSafe> Snap = MakeShared<FMiyuraAssetSnapshot, ESPMode::ThreadSafe>();
 	Snap->Revision = Revision;
 	Snap->bMeshFit = bMeshFit;

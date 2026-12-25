@@ -8,6 +8,8 @@
 // step path performs no heap allocation.
 
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +28,36 @@ namespace MiyuraHost
 	constexpr uint32_t kTimeVariableDtClamped = 2u;
 
 	constexpr uint32_t kBodyKindSheet = 1u;
+
+	/** The library computes only in the default floating-point mode (round to nearest, FTZ / DAZ off) and refuses otherwise.
+	 *  Unreal turns FTZ / DAZ on for its threads, so every call into the library sets the default for its duration and hands
+	 *  the caller's mode back. */
+	class FpGuard
+	{
+	public:
+#if defined(_MSC_VER)
+		FpGuard()
+		{
+			unsigned int now = 0u;
+			_controlfp_s(&saved_, 0u, 0u);
+			_controlfp_s(&now, _RC_NEAR | _DN_SAVE, _MCW_RC | _MCW_DN);
+		}
+		~FpGuard()
+		{
+			unsigned int now = 0u;
+			_controlfp_s(&now, saved_, _MCW_RC | _MCW_DN);
+		}
+#else
+		FpGuard() {}
+#endif
+		FpGuard(const FpGuard&) = delete;
+		FpGuard& operator=(const FpGuard&) = delete;
+
+	private:
+#if defined(_MSC_VER)
+		unsigned int saved_ = 0u;
+#endif
+	};
 
 	/** Core records reached through the rig 2.1 session queries (layout of the core header, which the glue does not include). */
 	struct InstanceIdentityRecord
@@ -51,6 +83,117 @@ namespace MiyuraHost
 		char t[96];
 		std::snprintf(t, sizeof t, "Rig ABI %u.%u.%u (core ABI %u.%u)", v.abi_major, v.abi_minor, v.patch, v.core_abi_major, v.core_abi_minor);
 		return t;
+	}
+
+	// ---- feel sliders of a chain preset, the same four as in the Blender panel (hosts/blender/miyura_blender/tiers.py)
+
+	/** The preset fields the sliders stand for; the defaults are those of a preset that does not give them */
+	struct FeelFields
+	{
+		double stiffness = 13.42;  // chain.stiffness_rate, 1/s
+		double damping = 6.32;     // chain.damping_rate, 1/s
+		double gravity = 1.0;      // chain.gravity_scale
+		double inertia = 1.0;      // chain.root_linear_inertia_scale
+		double cone = 0.0;         // nodes.cone_limit_rad, 0 = no limit
+		double softness = 0.0;     // chain.angle_limit_softness
+	};
+
+	/** Slider positions 0 .. 1 and the swing step (0 small, 1 medium, 2 large). custom*: the preset holds values the slider cannot
+	 *  give; it shows the nearest position and overwrites them once it is moved. */
+	struct FeelSliders
+	{
+		double soft = 0.0;
+		double settle = 0.0;
+		double floaty = 0.0;
+		int32_t swing = 0;
+		bool customSoft = false;
+		bool customSettle = false;
+		bool customFloat = false;
+		bool customSwing = false;
+	};
+
+	inline double FeelRound(double v) { return std::floor(v * 1.0e4 + 0.5) * 1.0e-4; }
+	inline double FeelClamp(double v) { return std::min(1.0, std::max(0.0, v)); }
+	inline double FeelCone(int32_t swing) { return swing <= 0 ? 0.5 : (swing == 1 ? 0.7 : 1.0); }
+	constexpr double kFeelPeriodMin = 0.18, kFeelPeriodMax = 1.2, kFeelTwoPi = 6.283185307179586, kFeelSoftness = 0.6;
+
+	inline FeelSliders SlidersOf(const FeelFields& f)
+	{
+		const double eps = 1.0e-3;
+		const double omega = std::max(f.stiffness, 1.0e-6);
+		const double soft = std::log((kFeelTwoPi / omega) / kFeelPeriodMin) / std::log(kFeelPeriodMax / kFeelPeriodMin);
+		const double settle = (f.damping / (2.0 * omega) - 0.5) / 0.5;
+		const double floaty = (1.0 - f.gravity) / 0.6;
+		auto out = [eps](double v) { return !(v >= -eps && v <= 1.0 + eps); };
+		FeelSliders s;
+		s.soft = FeelClamp(soft);
+		s.settle = FeelClamp(settle);
+		s.floaty = FeelClamp(floaty);
+		for (int32_t k = 1; k < 3; ++k)
+		{
+			if (std::fabs(FeelCone(k) - f.cone) < std::fabs(FeelCone(s.swing) - f.cone))
+			{
+				s.swing = k;
+			}
+		}
+		s.customSoft = out(soft);
+		s.customSettle = out(settle);
+		s.customFloat = out(floaty) || std::fabs(0.5 + 0.5 * s.floaty - f.inertia) > eps;
+		s.customSwing = std::fabs(FeelCone(s.swing) - f.cone) > eps || std::fabs(f.softness - kFeelSoftness) > eps;
+		return s;
+	}
+
+	/** Swing period 0.18 .. 1.2 s, log scale; the damping ratio stays */
+	inline void SetFeelSoft(FeelFields& f, double soft)
+	{
+		const double zeta = f.damping / (2.0 * std::max(f.stiffness, 1.0e-6));
+		f.stiffness = FeelRound(kFeelTwoPi / (kFeelPeriodMin * std::pow(kFeelPeriodMax / kFeelPeriodMin, FeelClamp(soft))));
+		f.damping = FeelRound(2.0 * zeta * f.stiffness);
+	}
+	/** Damping ratio 0.5 .. 1 */
+	inline void SetFeelSettle(FeelFields& f, double settle) { f.damping = FeelRound(2.0 * (0.5 + 0.5 * FeelClamp(settle)) * f.stiffness); }
+	/** Gravity 1 .. 0.4 together with the root's inertia 0.5 .. 1 */
+	inline void SetFeelFloat(FeelFields& f, double floaty)
+	{
+		f.gravity = FeelRound(1.0 - 0.6 * FeelClamp(floaty));
+		f.inertia = FeelRound(0.5 + 0.5 * FeelClamp(floaty));
+	}
+	inline void SetFeelSwing(FeelFields& f, int32_t swing)
+	{
+		f.cone = FeelCone(swing);
+		f.softness = kFeelSoftness;
+	}
+
+	/** One slider's fields taken from another preset (slider 0 soft, 1 settle, 2 float, 3 swing); the other sliders stay */
+	inline void CopyFeel(FeelFields& f, const FeelFields& from, int slider)
+	{
+		const double zeta = (slider == 1 ? from.damping / std::max(from.stiffness, 1.0e-6) : f.damping / std::max(f.stiffness, 1.0e-6));
+		if (slider == 0)
+		{
+			f.stiffness = from.stiffness;
+		}
+		if (slider <= 1)
+		{
+			f.damping = FeelRound(zeta * f.stiffness);
+		}
+		if (slider == 2)
+		{
+			f.gravity = from.gravity;
+			f.inertia = from.inertia;
+		}
+		if (slider == 3)
+		{
+			f.cone = from.cone;
+			f.softness = from.softness;
+		}
+	}
+	inline bool SameFeel(const FeelFields& a, const FeelFields& b, int slider)
+	{
+		FeelFields c = a;
+		CopyFeel(c, b, slider);
+		auto near = [](double x, double y) { return std::fabs(x - y) < 2.0e-4; };
+		return near(c.stiffness, a.stiffness) && near(c.damping, a.damping) && near(c.gravity, a.gravity) && near(c.inertia, a.inertia) &&
+		       near(c.cone, a.cone) && near(c.softness, a.softness);
 	}
 
 	/** schema_version of a document as miyura_rig_inspect_asset reports it (1, 2, 3; 0 = unknown or not JSON). */
@@ -147,6 +290,7 @@ namespace MiyuraHost
 	/** 0.1.1 presets (rules == false) or naming rules (rules == true), schema_version 1 -> 2 */
 	inline Migration MigrateDocument(const std::string& v1, bool rules)
 	{
+		const FpGuard fp;
 		Migration m;
 		MiyuraRigError err = NewError();
 		size_t n = 0, r = 0;
@@ -416,6 +560,7 @@ namespace MiyuraHost
 
 	inline std::vector<ExtensionDescriptor> LibraryExtensions()
 	{
+		const FpGuard fp;
 		std::vector<ExtensionDescriptor> out;
 		const uint32_t n = miyura_rig_extension_count();
 		for (uint32_t i = 0; i < n; ++i)
@@ -917,6 +1062,7 @@ namespace MiyuraHost
 
 		Failure Build(const BuildInput& in, BuildReport* reportOut = nullptr)
 		{
+			const FpGuard fp;
 			Reset();
 			report_ = BuildReport();
 			const Failure f = BuildImpl(in);
@@ -935,6 +1081,7 @@ namespace MiyuraHost
 		/** The built model as a `.miyura` (miyura.asset/3). flags: the rig's asset export flags (0 = compact form, decimal). */
 		Failure ExportAsset(std::string& out, uint32_t flags = 0u) const
 		{
+			const FpGuard fp;
 			out.clear();
 			if (!ctx_)
 			{
@@ -964,6 +1111,7 @@ namespace MiyuraHost
 		 *  the asset's editor binding; the report says what was converted, approximated or dropped. Leaves this runtime empty. */
 		Migration MigrateAsset(const BuildInput& in, const std::string& v1)
 		{
+			const FpGuard fp;
 			Reset();
 			Migration m;
 			if (!in.skeleton || in.skeleton->Count() == 0)
@@ -1021,6 +1169,7 @@ namespace MiyuraHost
 		 *  session. WRONG_STATE when a topology / config field or the extension set changed: rebuild the session instead. */
 		Failure UpdatePresets(const std::string& presetsJson)
 		{
+			const FpGuard fp;
 			if (!ctx_ || !sess_)
 			{
 				return Custom(MIYURA_RIG_CODE_WRONG_STATE, "no session");
@@ -1041,6 +1190,7 @@ namespace MiyuraHost
 		/** Immediate warm-up from the pose in InMatrices / ArmWorld: steps without output or frame advance. No heap allocation. */
 		Failure Warmup(uint32_t steps)
 		{
+			const FpGuard fp;
 			if (!sess_)
 			{
 				return Custom(MIYURA_RIG_CODE_WRONG_STATE, "no session");
@@ -1055,6 +1205,7 @@ namespace MiyuraHost
 		// has no room for the sheet contacts (contact_area_bytes in the core), and continues about 1e-7 m off.
 		Failure SaveState(std::vector<uint8_t>& out) const
 		{
+			const FpGuard fp;
 			out.clear();
 			if (!sess_)
 			{
@@ -1079,6 +1230,7 @@ namespace MiyuraHost
 
 		Failure LoadState(const std::vector<uint8_t>& in)
 		{
+			const FpGuard fp;
 			if (!sess_)
 			{
 				return Custom(MIYURA_RIG_CODE_WRONG_STATE, "no session");
@@ -1090,6 +1242,7 @@ namespace MiyuraHost
 		/** Build report (miyura.report/1 JSON) of the sections asked for; empty when nothing is built */
 		std::string BuildReportJson(uint32_t sections = MIYURA_RIG_REPORT_ALL) const
 		{
+			const FpGuard fp;
 			if (!ctx_)
 			{
 				return std::string();
@@ -1111,6 +1264,7 @@ namespace MiyuraHost
 		/** Build result of every discovered chain (requested / effective preset and solver, retreat reason, group, sources) */
 		std::vector<MiyuraRigChainBuildInfo> ChainBuildInfos() const
 		{
+			const FpGuard fp;
 			std::vector<MiyuraRigChainBuildInfo> out;
 			uint32_t count = 0;
 			if (!ctx_ || miyura_rig_get_chain_count(ctx_, &count) != MIYURA_RIG_OK)
@@ -1133,6 +1287,7 @@ namespace MiyuraHost
 		/** Effective colliders of the built model (host space and units) */
 		std::vector<MiyuraRigDiagCollider> DiagColliders() const
 		{
+			const FpGuard fp;
 			std::vector<MiyuraRigDiagCollider> out;
 			uint32_t n = 0;
 			if (!ctx_ || miyura_rig_get_diag_colliders(ctx_, nullptr, 0, &n) != MIYURA_RIG_OK || n == 0)
@@ -1155,6 +1310,7 @@ namespace MiyuraHost
 		/** Collider overrides the context holds (read back after the build) */
 		std::vector<MiyuraRigColliderOverride> ColliderOverrides() const
 		{
+			const FpGuard fp;
 			std::vector<MiyuraRigColliderOverride> out;
 			uint32_t n = 0;
 			if (!ctx_ || miyura_rig_get_collider_overrides(ctx_, nullptr, 0, &n) != MIYURA_RIG_OK || n == 0)
@@ -1243,6 +1399,7 @@ namespace MiyuraHost
 		/** Name of a preset of the context's library, empty when out of range */
 		std::string PresetName(int32_t index) const
 		{
+			const FpGuard fp;
 			if (!ctx_ || index < 0)
 			{
 				return std::string();
@@ -1266,6 +1423,7 @@ namespace MiyuraHost
 		 *  sources, effective zone mask, X5 reference bone, extensions the chain is non-neutral in */
 		std::vector<std::string> ChainStatusLines() const
 		{
+			const FpGuard fp;
 			static const char* const kSolver[] = {"hair", "ribbon", "pendant", "closed_ring", "open_sheet"};
 			static const char* const kRetreat[] = {"none", "row_mismatch", "too_few_columns", "flare", "limb_cut_single", "sheet_limit",
 			                                       "sheets_disabled", "user"};
@@ -1312,6 +1470,7 @@ namespace MiyuraHost
 		/** Core frame statistics of the last step (body_kind / body as the core: -1 = the instance). No heap allocation. */
 		bool ReadFrameStats(uint32_t bodyKind, int32_t body, FrameStatsRecord& out) const
 		{
+			const FpGuard fp;
 			if (!sess_)
 			{
 				return false;
@@ -1325,6 +1484,7 @@ namespace MiyuraHost
 		/** Extension statistics of the last step (object: discovered chain, -1 = the instance). No heap allocation. */
 		bool ReadExtensionStats(uint32_t id, int32_t object, ExtensionStatsRecord& out) const
 		{
+			const FpGuard fp;
 			std::memset(&out, 0, sizeof out);
 			return sess_ && miyura_rig_session_read_extension_stats(sess_, id, object, &out, sizeof out) == MIYURA_RIG_OK;
 		}
@@ -1343,6 +1503,7 @@ namespace MiyuraHost
 
 		Failure SetGround(bool on, double heightHost, double marginHost)
 		{
+			const FpGuard fp;
 			if (!sess_)
 			{
 				return Custom(MIYURA_RIG_CODE_WRONG_STATE, "no session");
@@ -1369,11 +1530,9 @@ namespace MiyuraHost
 		}
 
 		/** One online frame. No heap allocation on success. On failure nothing is written to the output rows. */
-		// TODO: the host should set the floating-point mode itself (round to nearest, FTZ / DAZ off for the call, the caller's
-		// control word back afterwards), as the Blender bridge does. The UE threads seen so far run clean, so a
-		// worker thread with FTZ / DAZ on would get MIYURA_RIG_ERR_INCOMPATIBLE_FP_ENV here and in Build / Warmup.
 		Failure Step(const FrameParams& p)
 		{
+			const FpGuard fp;
 			if (!sess_)
 			{
 				return Custom(MIYURA_RIG_CODE_WRONG_STATE, "no session");

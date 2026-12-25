@@ -410,7 +410,7 @@ TEST(a21_16_frozen_handles_from_create_ex_and_v1_create_are_one_kind) {
             CHECK(std::memcmp(&ia, &ib, sizeof ia) == 0);
             CHECK_EQ(ia.profile_version, pv);
             CHECK_EQ(ia.run_mode, rm);
-            CHECK_EQ(ia.snapshot_format, MIYURA_SNAPSHOT_FORMAT_SOYOGIST);
+            CHECK_EQ(ia.snapshot_format, MIYURA_SNAPSHOT_FORMAT_V1);
             CHECK_EQ(ia.state_layout_version, 0u);
             CHECK_EQ(ia.extension_count, 0u);
             CHECK_EQ(ia.flags, MIYURA_IDENTITY_FLAG_FROZEN_BACKEND);

@@ -39,7 +39,7 @@ i7-12700K では、多くのモデルが 1 フレーム 1 ミリ秒未満、一�
 |---|---|---|
 | OS | Windows x64 | |
 | Blender | 4.5 以降 | 4.5.5 と 5.3.1 で確認。パネルは中国語のみ |
-| Unreal Engine | 5.8 | 5.8.3 で確認。プラグインは自分でビルドが必要 |
+| Unreal Engine | 5.8 | 5.8.3 と 5.8.4 で確認。プラグインは自分でビルドが必要 |
 | その他のエンジンやツール | | [C API](#c-api) で組み込む |
 
 PMX、VRM（0.x と 1.0）、FBX のモデルを使えます。Blender でアーマチュアとスキンが付いていれば大丈夫です。
@@ -122,6 +122,8 @@ tools\build_ue5_plugin.cmd
 1. `build\ue5_pkg\MiyuraUE` をプロジェクトの `Plugins` フォルダーにコピーする
 2. Data Asset を Miyura Rig Asset クラスで作り、Source Mesh を設定して Analyze を押す
 3. アニメーションブループリントで、元のポーズの後ろに Miyura Chain Physics ノードをつなぎ、Rig Asset を指定する
+
+髪の揺れ方は Rig Asset の Feel で調整します。項目は Blender と同じ四つで、Soft が柔らかさ、Settle が止まり方、Float が軽さ、Swing Limit が揺れ幅の上限です。スカートとマントは Presets で生地を選びます。再生中に変えてもすぐに反映されます。
 
 風、タイムスケール、ブレンドの重みはノードの入力です。カットの切り替えやテレポートのときは Reset Dynamics でリセットしてください。
 

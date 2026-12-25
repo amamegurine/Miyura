@@ -699,7 +699,7 @@ struct MiyuraSheetDebugEdge {
 #define MIYURA_EXT_STATE_HISTORY             2u /* H: cross-frame history */
 
 /* MiyuraInstanceIdentity.snapshot_format */
-#define MIYURA_SNAPSHOT_FORMAT_SOYOGIST      1u /* frozen backend, ABI 1.x */
+#define MIYURA_SNAPSHOT_FORMAT_V1            1u /* frozen backend, ABI 1.x */
 #define MIYURA_SNAPSHOT_FORMAT_V2            2u
 #define MIYURA_SNAPSHOT_FORMAT_V3            3u
 /* MiyuraInstanceIdentity.flags */
