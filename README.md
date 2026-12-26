@@ -21,6 +21,7 @@ Character: Soyogi-Chan © amamegurine (the model is not in this repository)
 - [C API](#c-api)
 - [Building](#building)
 - [Upgrading from 0.1.1](#upgrading-from-011)
+- [Related projects](#related-projects)
 - [License](#license)
 
 ## Features
@@ -201,6 +202,10 @@ To package the Blender add-on yourself, run `tools\package_blender.cmd` afterwar
 - When you open an old project in Blender, the panel says it found 0.1.1 data. Click 迁移 0.1.1 数据 to convert it. The original data stays in the scene
 - New `.miyura` files are `miyura.asset/3`. v2 files still work, v1 files need migration
 - If a shot is half done, finish it with 0.1.1
+
+## Related projects
+
+- [MMDKit](https://github.com/amamegurine/MMDKit): a toolkit for making MMD videos in Unreal Engine 5.8. It records the hair and skirts from the Miyura node, checks them, and bakes them to an animation
 
 ## License
 
