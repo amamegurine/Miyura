@@ -13,6 +13,8 @@ Miyura 给 3D 角色的头发、裙子、丝带、披风和饰品算物理。
 
 角色：Soyogi-Chan © amamegurine（模型不在仓库里）
 
+[**演示网页**](https://utautai.org/miyura/zh/)：左右拖动中间的线，对比有没有 Miyura 的效果
+
 - [特点](#特点)
 - [支持的环境](#支持的环境)
 - [已知问题](#已知问题)

@@ -13,6 +13,8 @@ It is a C library that is not tied to any one program, so you can use it in your
 
 Character: Soyogi-Chan © amamegurine (the model is not in this repository)
 
+[**Demo page**](https://utautai.org/miyura/en/): drag the line to compare with and without Miyura
+
 - [Features](#features)
 - [Requirements](#requirements)
 - [Known issues](#known-issues)
