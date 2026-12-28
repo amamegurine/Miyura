@@ -9,13 +9,13 @@ It is a C library that is not tied to any one program, so you can use it in your
 > [!NOTE]
 > Still in development. The API, file format and results may change between versions, and big movements can still clip. See [Known issues](#known-issues).
 
-| ![Soyogi-Chan twists from side to side with her hands behind her back, twintails and skirt swinging](assets/miyura_demo.gif) | ![The same motion with the skeleton and the colliders drawn on top](assets/miyura_demo_bones.gif) |
+| ![Miyura-Chan twists from side to side with her hands behind her back, twintails and skirt swinging](assets/miyura_demo.gif) | ![The same motion with the skeleton and the colliders drawn on top](assets/miyura_demo_bones.gif) |
 |---|---|
 | Hair and skirt are computed by Miyura | White: body skeleton. Yellow: hair. Pink: skirt. Blue: colliders |
 
 The hair and skirt settings are tuned, not the defaults. The right picture leaves out the bones of the fringe and the colliders of the head, neck and hands.
 
-Character: Soyogi-Chan © amamegurine (the model is not in this repository)
+Character: Miyura-Chan © amamegurine (the model is not in this repository)
 
 [**Demo page**](https://utautai.org/miyura/en/): drag the line to compare with and without Miyura
 

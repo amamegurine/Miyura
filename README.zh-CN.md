@@ -9,13 +9,13 @@ Miyura 给 3D 角色的头发、裙子、丝带、披风和饰品算物理。
 > [!NOTE]
 > 还在开发中。接口、文件格式和效果都可能随版本变化，动作太大时也还会穿模，见[已知问题](#已知问题)。
 
-| ![Soyogi-Chan 背着手左右拧身，双马尾和裙摆来回甩](assets/miyura_demo.gif) | ![同一段动作，叠上了骨架和碰撞体](assets/miyura_demo_bones.gif) |
+| ![Miyura-Chan 背着手左右拧身，双马尾和裙摆来回甩](assets/miyura_demo.gif) | ![同一段动作，叠上了骨架和碰撞体](assets/miyura_demo_bones.gif) |
 |---|---|
 | 头发和裙子由 Miyura 计算 | 白色是身体骨架，黄色是头发，粉色是裙子，蓝色是碰撞体 |
 
 裙子和头发的参数调过，不是默认效果。右图没有画刘海的骨骼，也没有画头、脖子和手的碰撞体。
 
-角色：Soyogi-Chan © amamegurine（模型不在仓库里）
+角色：Miyura-Chan © amamegurine（模型不在仓库里）
 
 [**演示网页**](https://utautai.org/miyura/zh/)：左右拖动中间的线，对比有没有 Miyura 的效果
 
