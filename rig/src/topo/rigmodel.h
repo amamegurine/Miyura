@@ -246,6 +246,7 @@ struct Collider {
 struct NativePrim {
     uint32_t id = 0, kind = 0, source = 0, layer_mask = 0;
     int32_t bone = -1;     // -1 = world (static)
+    bool leg = false;      // on a leg bone (context_build; kept by a compact asset)
     M4 local;              // primitive frame -> bone rest frame (world: -> authority world)
     V3 p0, p1, radii;
     float friction = 0.2f, barrier_w = 0.0f, barrier_k = 0.0f, one_sided = 0.0f;

@@ -386,7 +386,7 @@ TEST(r44_report_x9_x12_x2_rule) {
     // the enabled list carries the rule versions and modes
     uint32_t seen = 0;
     for (const miyura_rig::json::Value& e : at(ex, "enabled").arr) {
-        CHECK_EQ(num(e, "rule_version"), num(e, "id") == 2 ? 2 : 1);
+        CHECK_EQ(num(e, "rule_version"), num(e, "id") == 2 ? 3 : 2);
         const int64_t id = num(e, "id");
         CHECK(at(e, "mode").s == ((id == 9 || id == 12) ? "on" : "inherit"));
         ++seen;

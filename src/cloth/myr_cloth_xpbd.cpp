@@ -9,6 +9,11 @@ namespace {
 // Longest a warp edge is left after the iterations, over its rest length: a few passes leave a long column unconverged, and
 // the stretch adds up to a visibly lower hem.
 constexpr float kMaxWarpStretch = 1.02f;
+// The same where a cut to that length would end inside a limb. In a dance the longest skirt of the four test models then bares
+// 180 to 460 cm^2 of leg at worst instead of 530 to 560. Its run pays with 1 mm: 10.8 mm deep at every step instead of 9.5, and so
+// it does from 1.05 on, also with the allowance taken away as the limb gets faster or where it does not clear the limb. Sliding
+// the particle out along the limb instead kept the length but turned columns over to its other side (a long hem jumped 30 cm).
+constexpr float kMaxWarpStretchOnLimb = 1.12f;
 constexpr uint32_t kMaxVirtRows = 511u;  // 256 rows, one virtual row between each two
 
 // Whether the particle is a real node under an active pin of some weight: its place is the blend target's to decide.
@@ -75,7 +80,7 @@ void project_sheet_constraints(const Model& m, const StateView& S, uint32_t s, f
     }
 }
 
-void limit_sheet_stretch(const Model& m, const StateView& S, uint32_t s) {
+void limit_sheet_stretch(const Model& m, const StateView& S, uint32_t s, const SheetActiveColliders& act) {
     const SheetParam& sh = m.sheets[s];
     V3* p = S.sheet_p + sh.first_particle;
     V3* p_prev = S.sheet_p_prev + sh.first_particle;
@@ -84,8 +89,8 @@ void limit_sheet_stretch(const Model& m, const StateView& S, uint32_t s) {
     // Warp edges are stored column by column, top to bottom: the upper particle is in its final place when its turn comes.
     // Nothing pulls back on that one, so the cut may not count as speed: cloth over a raised thigh lost its weight to it, and
     // the skirt of a character who stays down crept off the floor onto the knees. stop_sheet_stretch sees to the speed.
-    // TODO: this has the last word after the collisions, so where a column is too short to go around a limb (a thigh raised to
-    // the horizontal) it pulls a particle back into the collider, up to 27 mm on the test character.
+    // This has the last word after the collisions. Where a column is too short to go around a limb (a thigh raised to the
+    // horizontal) a straight cut would pull the particle back inside, so the edge may stay a little longer there.
     // TODO: a hem held away by a pin target takes all the stretch in its last edge (4.2 times its length with the hem 20 cm too low,
     // 3.0 spread over the column without the limit). The hosts send no pin targets.
     for (uint32_t e = 0; e < sh.warp_constraint_count; ++e) {
@@ -95,7 +100,9 @@ void limit_sheet_stretch(const Model& m, const StateView& S, uint32_t s) {
         const float L = sqrt_f32(len2(d));
         const float top = ce.rest_len * kMaxWarpStretch;
         if (!(L > top)) continue;
-        const V3 to = add(p[ce.a], mul(top / L, d));  // L > top >= 0, so never a division by zero
+        const V3 dir = mul(1.0f / L, d);  // L > top >= 0, so never a division by zero
+        const float most = min_f(L, ce.rest_len * kMaxWarpStretchOnLimb);
+        const V3 to = add(p[ce.a], mul(clear_length(m, S, s, act, ce.b, p[ce.a], dir, top, most), dir));
         p_prev[ce.b] = add(p_prev[ce.b], sub(to, p[ce.b]));
         p[ce.b] = to;
     }

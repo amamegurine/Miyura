@@ -9,7 +9,11 @@ It is a C library that is not tied to any one program, so you can use it in your
 > [!NOTE]
 > Still in development. The API, file format and results may change between versions, and big movements can still clip. See [Known issues](#known-issues).
 
-![Soyogi-Chan runs up, stops and turns around, hair and skirt moving along](assets/miyura_demo.gif)
+| ![Soyogi-Chan twists from side to side with her hands behind her back, twintails and skirt swinging](assets/miyura_demo.gif) | ![The same motion with the skeleton and the colliders drawn on top](assets/miyura_demo_bones.gif) |
+|---|---|
+| Hair and skirt are computed by Miyura | White: body skeleton. Yellow: hair. Pink: skirt. Blue: colliders |
+
+The hair and skirt settings are tuned, not the defaults. The right picture leaves out the bones of the fringe and the colliders of the head, neck and hands.
 
 Character: Soyogi-Chan © amamegurine (the model is not in this repository)
 
@@ -22,6 +26,7 @@ Character: Soyogi-Chan © amamegurine (the model is not in this repository)
 - [Using it in Unreal Engine 5](#using-it-in-unreal-engine-5)
 - [C API](#c-api)
 - [Building](#building)
+- [Upgrading from 0.1.2](#upgrading-from-012)
 - [Upgrading from 0.1.1](#upgrading-from-011)
 - [Related projects](#related-projects)
 - [License](#license)
@@ -41,7 +46,7 @@ On an i7-12700K most models take less than 1 ms per frame, the heaviest about 8 
 | | Version | |
 |---|---|---|
 | System | Windows x64 | |
-| Blender | 4.5 or later | Tested on 4.5.5 and 5.3.1. The panel is in Chinese only |
+| Blender | 4.5 or later | 0.1.3 is tested on 4.5.5. 5.3.1 was last tested with 0.1.2. The panel is in Chinese only |
 | Unreal Engine | 5.8 | Tested on 5.8.3 and 5.8.4. You have to build the plugin yourself |
 | Other engines and tools | | Through the [C API](#c-api) |
 
@@ -53,6 +58,11 @@ MikuMikuDance is not supported yet, but planned. For now you can import PMX mode
 
 - In high kicks, deep lunges and full squats a skirt can get stuck between the legs or show the knees
 - Some skirts stretch near the knee in deep lunges
+- On short skirts with few bone columns, a thigh can come through between two columns when the character steps wide
+- Puffy skirts sag with the default settings. In 专业模式 (pro mode), pick the 布条 preset and lower 重力缩放
+- When a character suddenly sits down, the front of the skirt goes into the belly
+- Hair and skirts that drag on the ground get about twice the friction you set
+- Long hair on the ground is now and then flung away when a leg sweeps through it
 - Very dense hair can shake for a moment after a sudden stop
 - While a character holds a squat, hair or accessories can shake on some models, and a skirt can slowly creep up
 - With the default settings hair hangs a bit low and swings a bit wide. Raise 飘逸 if it hangs too low, lower 甩动幅度上限 if it swings too far
@@ -62,7 +72,7 @@ MikuMikuDance is not supported yet, but planned. For now you can import PMX mode
 
 ### Installing
 
-Download `miyura_blender-0.1.2-windows-x64.zip` from [Releases](https://github.com/amamegurine/Miyura/releases). In Blender open `Edit > Preferences > Get Extensions` and choose `Install from Disk` in the menu at the top right.
+Download `miyura_blender-0.1.3-windows-x64.zip` from [Releases](https://github.com/amamegurine/Miyura/releases). In Blender open `Edit > Preferences > Get Extensions` and choose `Install from Disk` in the menu at the top right.
 
 If you have an older version, remove it and restart Blender before installing the new one.
 
@@ -196,6 +206,16 @@ tools\build.cmd msvc Release
 This builds everything and runs the tests. The DLLs end up in `build\msvc\Release`. Use `clang` instead of `msvc` to build with clang-cl.
 
 To package the Blender add-on yourself, run `tools\package_blender.cmd` afterwards. The zip ends up in `build\dist`.
+
+## Upgrading from 0.1.2
+
+- Hair caught between an arm and the body, or bent to its swing limit against the body, no longer keeps shaking, and goes in less deep
+- After a high kick a skirt is less likely to stay stuck between the legs
+- More hair and skirts are found, and the ends of left and right strands match better. When the body is not recognised, arms and legs are no longer taken for hair
+- In Unreal, short skirts with only one or two bones per column are no longer stiff
+- Results differ a little from 0.1.2. If a shot is half done, finish it with 0.1.2
+- `.miyura` files from 0.1.2 open. To get the better recognition and skirts, analyze again and export again. A few compact files are refused (426) and need a new export too. Files from 0.1.3 do not open in 0.1.2
+- Programs that use `miyura.h` directly have to be rebuilt with the new header: `MiyuraChainNodeDesc` has grown
 
 ## Upgrading from 0.1.1
 

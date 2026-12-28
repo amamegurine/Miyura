@@ -27,6 +27,7 @@ struct NodeParam {
     float cone_pos_z = 0.0f;
     float cone_neg_z = 0.0f;
     float max_angular_speed = 0.0f;
+    float guard_radius = 0.0f;  // what a guarding sheet counts as the radius: `radius` without the flag
 };
 
 struct OverrideParam {

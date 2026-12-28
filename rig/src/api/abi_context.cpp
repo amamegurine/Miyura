@@ -29,7 +29,7 @@ MIYURA_RIG_API MiyuraRigStatus miyura_rig_query_version(MiyuraRigVersionInfo* ou
         out->core_abi_major = MIYURA_ABI_MAJOR;
         out->core_abi_minor = MIYURA_ABI_MINOR;
     }
-    out->build_id = "miyura-rig 0.1.2";
+    out->build_id = "miyura-rig 0.1.3";
     return MIYURA_RIG_OK;
 }
 

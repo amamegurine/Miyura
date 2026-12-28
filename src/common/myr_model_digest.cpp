@@ -165,6 +165,7 @@ void field_stream(const Model& m, Stream& h) {
         h.f32(P, nd.cone_pos_z);
         h.f32(P, nd.cone_neg_z);
         h.f32(P, nd.max_angular_speed);
+        if (nd.flags & MIYURA_NODE_FLAG_GUARD_RADIUS) h.f32(P, nd.guard_radius);  // only then, so older digests stay
     }
     oc = 0u;
     oi = 0u;

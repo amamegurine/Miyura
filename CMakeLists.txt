@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 amamegurine
 # SPDX-License-Identifier: MPL-2.0
 cmake_minimum_required(VERSION 3.20)
-project(miyura VERSION 0.1.2 LANGUAGES C CXX)
+project(miyura VERSION 0.1.3 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-  message(FATAL_ERROR "Miyura v0.1.2 only supports 64-bit targets")
+  message(FATAL_ERROR "Miyura v0.1.3 only supports 64-bit targets")
 endif()
 
 option(MIYURA_BUILD_RIG "Build the Miyura Rig assembly layer and its tests" ON)

@@ -60,11 +60,14 @@ const ExtField kX12Chain[] = {
 };
 
 #define N_OF(a) static_cast<uint32_t>(sizeof(a) / sizeof((a)[0]))
+// Rule versions: raise all four, once per release, when that release builds another model from the same recipe (any rule of the
+// build, not only the extension's own). Compact assets record them: an older library refuses a newer asset by the version, and
+// this library rebuilds an older asset and names the version when the result differs. 0.1.2: 2, 1, 1, 1; 0.1.3: 3, 2, 2, 2.
 const ExtDef kDefs[kRigExtCount] = {
-    {2u, 2u, "x2", MIYURA_RIG_EXT_MODE_ON, 2u, 16u, kX2Chain, N_OF(kX2Chain), kX2Inst, N_OF(kX2Inst)},
-    {5u, 2u, "x5", MIYURA_RIG_EXT_MODE_ON, 1u, 16u, kX5Chain, N_OF(kX5Chain), nullptr, 0u},
-    {9u, 2u, "x9", MIYURA_RIG_EXT_MODE_OFF, 1u, 16u, kX9Chain, N_OF(kX9Chain), kX9Inst, N_OF(kX9Inst)},
-    {12u, 2u, "x12", MIYURA_RIG_EXT_MODE_OFF, 1u, 16u, kX12Chain, N_OF(kX12Chain), nullptr, 0u},
+    {2u, 2u, "x2", MIYURA_RIG_EXT_MODE_ON, 3u, 16u, kX2Chain, N_OF(kX2Chain), kX2Inst, N_OF(kX2Inst)},
+    {5u, 2u, "x5", MIYURA_RIG_EXT_MODE_ON, 2u, 16u, kX5Chain, N_OF(kX5Chain), nullptr, 0u},
+    {9u, 2u, "x9", MIYURA_RIG_EXT_MODE_OFF, 2u, 16u, kX9Chain, N_OF(kX9Chain), kX9Inst, N_OF(kX9Inst)},
+    {12u, 2u, "x12", MIYURA_RIG_EXT_MODE_OFF, 2u, 16u, kX12Chain, N_OF(kX12Chain), nullptr, 0u},
 };
 #undef N_OF
 

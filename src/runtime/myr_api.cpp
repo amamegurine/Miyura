@@ -13,7 +13,7 @@
 #include "state/myr_stats.h"
 
 #ifndef MIYURA_BUILD_ID
-#  define MIYURA_BUILD_ID "miyura-0.1.2-unknown"
+#  define MIYURA_BUILD_ID "miyura-0.1.3-unknown"
 #endif
 
 extern "C" {

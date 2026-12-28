@@ -39,9 +39,25 @@ inline float closest_point_on_segment_param(V3 p, V3 a, V3 b) {
     return clamp(t, 0.0f, 1.0f);
 }
 
-// Signed distance of point p (inflated by node_r) to the tapered segment [a, b].
+// Parameter of the sphere between the end spheres (a, ra) and (b, rb) whose surface is nearest to p. The hull's normal leans
+// towards the thin end by asin((ra - rb) / length), so the centre lies that much behind the foot of p on the axis. Where one end
+// sphere holds the other there is no cone between them: the larger one is the whole shape.
+inline float closest_point_on_taper_param(V3 p, V3 a, V3 b, float ra, float rb) {
+    const float dr = ra - rb;
+    if (dr == 0.0f) return closest_point_on_segment_param(p, a, b);
+    const V3 u = sub(b, a);
+    const float uu = len2(u);
+    const float slope2 = uu - (dr * dr);
+    if (!(slope2 > 1.0e-6f * uu) || !(uu > 1.0e-12f)) return (dr > 0.0f) ? 0.0f : 1.0f;
+    const V3 w = sub(p, a);
+    const float t = dot(w, u) / uu;
+    const float radial = sqrt_f32(len2(sub(w, mul(t, u))));
+    return clamp(t - ((radial * dr) / sqrt_f32(slope2 * uu)), 0.0f, 1.0f);
+}
+
+// Signed distance of point p (inflated by node_r) to the tapered segment [a, b]: the hull of its two end spheres.
 inline float eval_capsule_sdf(V3 p, V3 a, V3 b, float ra, float rb, float node_r, V3* out_q, float* out_r) {
-    const float s = closest_point_on_segment_param(p, a, b);
+    const float s = closest_point_on_taper_param(p, a, b, ra, rb);
     const V3 q = add(a, mul(s, sub(b, a)));
     const float rc = ra + (s * (rb - ra));
     const float R = rc + node_r;

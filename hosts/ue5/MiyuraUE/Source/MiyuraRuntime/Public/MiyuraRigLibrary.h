@@ -9,7 +9,7 @@
 class UAnimInstance;
 struct FAnimNode_MiyuraRig;
 
-/** Game-thread access to the Miyura nodes of an animation instance (call between animation updates). */
+/** Game-thread access to the Miyura nodes of an animation instance (an evaluation that is running on a worker is waited for). */
 UCLASS()
 class MIYURARUNTIME_API UMiyuraRigLibrary : public UBlueprintFunctionLibrary
 {

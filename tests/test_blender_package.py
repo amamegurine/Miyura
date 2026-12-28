@@ -80,8 +80,8 @@ class TestPackage(unittest.TestCase):
 
     def test_versions_agree(self):
         with open(os.path.join(ROOT, "hosts", "blender", "miyura_blender", "blender_manifest.toml"), encoding="utf-8") as f:
-            self.assertIn('version = "0.1.2"', f.read())
-        self.assertRegex(os.path.basename(self.zip), r"0\.1\.2")
+            self.assertIn('version = "0.1.3"', f.read())
+        self.assertRegex(os.path.basename(self.zip), r"0\.1\.3")
 
 
 if __name__ == "__main__":

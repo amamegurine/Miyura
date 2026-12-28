@@ -44,6 +44,14 @@ float cone_share(V3 dir, const NodeParam& nd, V3 ex, V3 ez) {
     return sqrt_f32((qx * qx) + (qz * qz));
 }
 
+// The unit direction at the deflection (ax, az), rad, from the rest direction.
+V3 cone_direction(float ax, float az, const NodeParam& nd, V3 ex, V3 ez) {
+    const float th = sqrt_f32((ax * ax) + (az * az));
+    const float inv_th = (th > k::TAU_MIN) ? (sin_f32(th) / th) : 1.0f;
+    const V3 lat = add(mul(ax, ex), mul(az, ez));
+    return add(mul(cos_f32(th), nd.rest_unit_dir), mul(inv_th, lat));
+}
+
 // MIYURA_CHAIN_FLAG_CONE_CUSHION: the share a node ends at when a substep takes it from `was` to `eta`. Outward travel inside
 // the cushion shrinks by the share of the cushion that is left, d(eta) = left * d(free travel), so the result does not depend
 // on how the travel is cut into substeps. A contacting node only keeps the cone itself: slowing the collider's push would
@@ -101,6 +109,18 @@ void ground_lift_with_proxy(const Model& m, const StateView& S, uint32_t c, cons
 
 }  // namespace
 
+bool past_cone(V3 dir, const NodeParam& nd, V3* on_cone) {
+    V3 ex{}, ez{};
+    make_orthonormal_basis_y(nd.rest_unit_dir, &ex, &ez);
+    const float eta = cone_share(dir, nd, ex, ez);
+    if (!(eta > 1.0f)) return false;
+    const float x = dot(dir, ex), z = dot(dir, ez);
+    const float r = sqrt_f32((x * x) + (z * z));
+    const float s = atan2_f32(r, dot(dir, nd.rest_unit_dir)) / (r * eta);
+    *on_cone = cone_direction(s * x, s * z, nd, ex, ez);
+    return true;
+}
+
 void constrain_chain(const Model& m, const StateView& S, uint32_t c, float h, float v_cap, ChainContacts& contacts,
                      const StepRuntimeOpts& opts) {
     const ChainParam& ch = m.chains[c];
@@ -125,6 +145,14 @@ void constrain_chain(const Model& m, const StateView& S, uint32_t c, float h, fl
     M4 M_was = S.root_sub0[ch.root_transform_slot];  // cushion: the parent frames of the last committed pose
     const bool use_ground = ((ch.flags & MIYURA_CHAIN_FLAG_GROUND) != 0u) &&
                             ((opts.ground.flags & MIYURA_GROUND_FLAG_ENABLED) != 0u);
+
+    // The strand solve bends all the joints above a held node to clear its collider; the cushion must not slow those either.
+    uint32_t last_held = 0u;
+    if (moving) {
+        for (uint32_t i = 1u; i < N; ++i) {
+            if (contacts.rod.planes[i] != 0u && contacts.rod.plane[i][0].from != kRodFromSheet) last_held = i;
+        }
+    }
 
     for (uint32_t i = 1u; i < N; ++i) {
         const NodeParam& nd = m.node(c, i);
@@ -157,7 +185,7 @@ void constrain_chain(const Model& m, const StateView& S, uint32_t c, float h, fl
                     const float soft = ch.angle_limit_softness;
                     if (cushion) {
                         const float was = cone_share(inverse_vector(M_was, S.prev_seg_dir[b + i]), nd, ex, ez);
-                        eta_new = cone_cushion(eta, was, soft, coll_hit_node[i] != 0u);
+                        eta_new = cone_cushion(eta, was, soft, coll_hit_node[i] != 0u || i <= last_held);
                     } else if (soft > 0.0f && !moving) {  // the strand solve needs no pull back: the cone is the limit
                         const float s_lo = 1.0f - soft;
                         if (eta > s_lo) {
@@ -172,12 +200,21 @@ void constrain_chain(const Model& m, const StateView& S, uint32_t c, float h, fl
                         const float ax_n = ax * sc;
                         const float az_n = az * sc;
                         const float th_n = sqrt_f32((ax_n * ax_n) + (az_n * az_n));
-                        const float inv_th = (th_n > k::TAU_MIN) ? (sin_f32(th_n) / th_n) : 1.0f;
-                        const V3 lat = add(mul(ax_n, ex), mul(az_n, ez));
-                        const V3 dir_loc = add(mul(cos_f32(th_n), nd.rest_unit_dir), mul(inv_th, lat));
+                        const V3 dir_loc = cone_direction(ax_n, az_n, nd, ex, ez);
                         const V3 dir_w = normalize_or(transform_dir(M_cur, dir_loc), transform_dir(M_cur, nd.rest_unit_dir));
                         V3 p_clamped = add(S.p[b + i - 1u], mul(nd.bone_length, dir_w));
                         V3 delta = sub(p_clamped, S.p[b + i]);
+                        if (moving) {
+                            // the strand solve has bent the joints above for the contact; what is left past the cone may not go
+                            // back into a collider
+                            for (uint32_t k = 0u; k < contacts.rod.planes[i]; ++k) {
+                                const RodPlane& pl = contacts.rod.plane[i][k];
+                                const float dn = dot(delta, pl.n);
+                                const float room = max_f(0.0f, dot(S.p[b + i], pl.n) - pl.off);
+                                if (dn < -room) delta = sub(delta, mul(dn + room, pl.n));
+                            }
+                            p_clamped = add(S.p[b + i], delta);
+                        }
                         if (!moving && (ch.flags & MIYURA_CHAIN_FLAG_NO_CHILD_PULL) && coll_hit_node[i] != 0u) {
                             // a contacting node keeps the part of the cone correction that does not push it back into the collider
                             const float dn = dot(delta, coll_norm_node[i]);

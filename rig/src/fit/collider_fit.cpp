@@ -79,7 +79,8 @@ bool is_foot(const Skeleton& sk, const BodyFrame& fr, size_t b) {
            core_child_count(sk, fr, b) == 0 && dot3(head_at(sk, b), fr.up) < fr.ymin + kFootLow * fr.H;
 }
 
-// The body bones of the legs: the feet and what they hang from, up to the pelvis.
+}  // namespace
+
 std::vector<uint8_t> leg_bones(const Skeleton& sk, const BodyFrame& fr) {
     std::vector<uint8_t> leg(sk.bones.size(), 0);
     for (size_t f = 0; f < sk.bones.size(); ++f) {
@@ -92,6 +93,8 @@ std::vector<uint8_t> leg_bones(const Skeleton& sk, const BodyFrame& fr) {
     }
     return leg;
 }
+
+namespace {
 
 // Whether the branch under b reaches farther than `limit` from b's head.
 bool reaches(const Skeleton& sk, size_t b, double limit) {
@@ -404,6 +407,7 @@ void fit_colliders(const Skeleton& sk, const SkinData& skin, const BodyFrame& fr
         c.core_flags = MIYURA_COLL_FLAG_DYNAMIC_TRANSFORM;
         if (c.zone == MIYURA_RIG_ZONE_LAYER_FOREARM_HAND || c.zone == MIYURA_RIG_ZONE_LAYER_UPPER_ARM)
             c.core_flags |= MIYURA_COLL_FLAG_SWEPT_CCD;
+        if (!v2_asset && leg[bone]) c.core_flags |= MIYURA_COLL_FLAG_LEG;
     }
 }
 

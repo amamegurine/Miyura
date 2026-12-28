@@ -36,11 +36,11 @@ extern "C" {
  * ==================================================================== */
 #define MIYURA_RIG_ABI_MAJOR   2u
 #define MIYURA_RIG_ABI_MINOR   1u
-#define MIYURA_RIG_PATCH       2u
+#define MIYURA_RIG_PATCH       3u
 
 #define MIYURA_RIG_SCHEMA_ASSET_V2    "miyura.asset/2"
 #define MIYURA_RIG_SCHEMA_VERSION     2u
-#define MIYURA_RIG_SCHEMA_V1_MESSAGE  "Schema v1 is not supported in Miyura v0.1.2; expected schema v2"
+#define MIYURA_RIG_SCHEMA_V1_MESSAGE  "Schema v1 is not supported in Miyura v0.1.3; expected schema v2"
 
 /* ---------------------------------------------------------------- status */
 typedef int32_t MiyuraRigStatus;
@@ -122,6 +122,7 @@ typedef int32_t MiyuraRigStatus;
 #define MIYURA_RIG_CODE_ASSET_TOPOLOGY_MISMATCH    423u
 #define MIYURA_RIG_CODE_ASSET_REST_MISMATCH        424u  /* host rest geometry differs by rest_fail_m or more */
 #define MIYURA_RIG_CODE_ASSET_DIGEST_MISMATCH      425u  /* a recomputed T / C / P digest differs from metadata */
+#define MIYURA_RIG_CODE_ASSET_RULE_VERSION         426u  /* compact form of other automatic rules that cannot be rebuilt here */
 #define MIYURA_RIG_CODE_BAD_SESSION_CONFIG         501u
 #define MIYURA_RIG_CODE_BAD_STEP_OPTIONS           502u
 #define MIYURA_RIG_CODE_CORE_RUNTIME_ERROR         505u
@@ -852,8 +853,9 @@ MIYURA_RIG_API MiyuraRigStatus miyura_rig_asset_import_options_default(MiyuraRig
  *    name, as in the full form (421 / 422; parents must match, 423; rest geometry, 424); without one the recipe's
  *    bones become the
  *    skeleton. Built-in presets and naming rules come from this library (a different digest -> 425 at the preset),
- *    embedded ones from the asset; the automatic rule versions must be this library's (UNSUPPORTED_VERSION). The
- *    recipe is rebuilt and the digests and extension set compared (425). The context is then an ordinary built
+ *    embedded ones from the asset. Newer automatic rule versions than this library's are refused (426). The
+ *    recipe is rebuilt and the digests and extension set compared (425; 426 at the rule version when the asset's
+ *    rules are older: such an asset loads when it rebuilds to the same model). The context is then an ordinary built
  *    pipeline context (presets, chains, colliders restored; LIBRARY_CHANGED when a loaded library preset of the same
  *    name differed): sessions, hot updates and further edits work; the restored colliders stay until a new skin or
  *    skeleton. miyura.asset/1: UNSUPPORTED_VERSION (inspect_asset reports it). Other or missing schema: UNSUPPORTED_VERSION with the path "/schema".

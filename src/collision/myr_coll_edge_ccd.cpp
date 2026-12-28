@@ -15,6 +15,44 @@ inline V3 pick_edge_fallback_normal(const ColliderParam& cp, const M4& m1) {
     return V3{0.0f, 1.0f, 0.0f};
 }
 
+// The point of the edge nearest to a tapered capsule is not the one nearest to its axis. The distance to a convex shape is
+// convex along a line: golden section over the edge, then the better of its result, the ends and the start (alpha).
+void nearest_on_edge_to_taper(V3 u, V3 v, V3 a, V3 b, float ra, float rb, float* alpha, float* beta) {
+    const V3 e = sub(v, u);
+    auto dist = [&](float t) { return eval_capsule_sdf(add(u, mul(t, e)), a, b, ra, rb, 0.0f, nullptr, nullptr); };
+    constexpr float kInvPhi = 0.6180339887f;
+    constexpr float kInvPhi2 = 0.3819660113f;
+    float lo = 0.0f, hi = 1.0f;
+    float x1 = kInvPhi2, x2 = kInvPhi;
+    float f1 = dist(x1), f2 = dist(x2);
+    for (int it = 0; it < 12; ++it) {
+        if (f1 < f2) {
+            hi = x2;
+            x2 = x1;
+            f2 = f1;
+            x1 = lo + (kInvPhi2 * (hi - lo));
+            f1 = dist(x1);
+        } else {
+            lo = x1;
+            x1 = x2;
+            f1 = f2;
+            x2 = lo + (kInvPhi * (hi - lo));
+            f2 = dist(x2);
+        }
+    }
+    float best = *alpha, f = dist(best);
+    const float tries[3] = {(f1 <= f2) ? x1 : x2, 0.0f, 1.0f};
+    for (const float t : tries) {
+        const float g = dist(t);
+        if (g < f) {
+            f = g;
+            best = t;
+        }
+    }
+    *alpha = best;
+    *beta = closest_point_on_taper_param(add(u, mul(best, e)), a, b, ra, rb);
+}
+
 }  // namespace
 
 // Continuous warp-edge vs swept sphere/capsule/tapered-capsule CCD with mass-weighted projection.
@@ -55,6 +93,7 @@ bool resolve_warp_edge_capsule_ccd(const ColliderParam& cp,
         const V3 bt = lerp_v3(sb0, sb1, t);
         float alpha = 0.0f, beta = 0.0f;
         closest_points_segment_segment(put, pvt, at, bt, &alpha, &beta);
+        if (ra != rb) nearest_on_edge_to_taper(put, pvt, at, bt, ra, rb, &alpha, &beta);
         const V3 qe = add(put, mul(alpha, sub(pvt, put)));
         const V3 qc = add(at, mul(beta, sub(bt, at)));
         const float rc = ra + (beta * (rb - ra));

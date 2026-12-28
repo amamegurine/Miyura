@@ -40,6 +40,18 @@ constexpr uint32_t kInstanceHooks = hook_bit(kHookFJ) | hook_bit(kHookSB) | hook
                                     hook_bit(kHookBX2) | hook_bit(kHookSE) | hook_bit(kHookFC);
 constexpr uint32_t kNoObject = 0xFFFFFFFFu;
 
+// A plane a node was put on by a contact, for the strand solve: at most one per collider, and four per node like the contact
+// set of the collision.
+constexpr uint32_t kRodPlanes = 4u;
+constexpr uint32_t kRodFromSheet = 0xFFFFFFFFu;  // RodPlane::from: a guarding sheet; else the index of the collider
+constexpr uint32_t kRodFromExt = 0xFFFFFFFEu;    // or a hit an extension appended
+struct RodPlane {
+    V3 n;
+    float off;  // dot(normal, the position the contact asked for)
+    V3 vel;     // the surface's velocity there
+    uint32_t from;
+};
+
 // What stage B of a chain with MIYURA_CHAIN_FLAG_MOVING_BODY keeps for the solve after its contacts (myr_chain_rod.cpp).
 // Written for such chains only, and only read for them.
 struct RodKeep {
@@ -49,21 +61,33 @@ struct RodKeep {
     V3 acc[MIYURA_MAX_NODES_PER_CHAIN];
     V3 solved[MIYURA_MAX_NODES_PER_CHAIN];  // the first solve's result
     float stiffness_wet, damping_wet;       // wetness factors of the restoring rate and of the damping
-    // What one collision look (collide_chain) found: the plane each node was put on. The last contact counts, a guarding
-    // sheet's after any collider's: a node pinched between the two stays in front of the sheet.
+    // What one collision look (collide_chain) found: the planes each node was put on, one per collider. A guarding sheet's
+    // plane replaces them all: a node pinched between a collider and the sheet stays in front of the sheet.
     V3 came[MIYURA_MAX_NODES_PER_CHAIN];       // the position the look started from
     V3 seen_at[MIYURA_MAX_NODES_PER_CHAIN];    // and the one it left
     V3 seen_norm[MIYURA_MAX_NODES_PER_CHAIN];  // ChainContacts::norm as it left it: a later hit is an extension's
-    uint8_t held[MIYURA_MAX_NODES_PER_CHAIN];     // 1: by a collider, 2: by a guarding sheet
-    V3 plane_n[MIYURA_MAX_NODES_PER_CHAIN];
-    float plane_off[MIYURA_MAX_NODES_PER_CHAIN];  // dot(normal, the position the contact asked for)
-    V3 plane_vel[MIYURA_MAX_NODES_PER_CHAIN];     // the surface's velocity there
+    uint8_t planes[MIYURA_MAX_NODES_PER_CHAIN];
+    RodPlane plane[MIYURA_MAX_NODES_PER_CHAIN][kRodPlanes];
 };
-inline void rod_set_plane(RodKeep& r, uint32_t i, V3 n, float off, V3 vel, bool sheet) {
-    r.held[i] = sheet ? 2u : 1u;
-    r.plane_n[i] = n;
-    r.plane_off[i] = off;
-    r.plane_vel[i] = vel;
+// Puts p among the `count` planes at `list`: in place of the one of the same surface, else behind the others, in place of the
+// last one when there is no room. True when the surface is a new one.
+inline bool rod_merge_plane(RodPlane* list, uint8_t& count, const RodPlane& p) {
+    if (p.from == kRodFromSheet) {
+        const bool first = count == 0u || list[0].from != kRodFromSheet;
+        list[0] = p;
+        count = 1u;
+        return first;
+    }
+    if (count > 0u && list[0].from == kRodFromSheet) return false;
+    for (uint32_t k = 0; k < count; ++k) {
+        if (list[k].from == p.from) {
+            list[k] = p;
+            return false;
+        }
+    }
+    if (count < kRodPlanes) ++count;
+    list[count - 1u] = p;
+    return true;
 }
 
 // Per-node contact records of one chain substep. Filled by collision; CC / CK / BX2 may append hits.

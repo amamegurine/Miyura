@@ -381,6 +381,24 @@ TEST(reference_translation_is_for_driven_bones_below_a_parent) {
     CHECK(std::fabs(out[2] - 1.65) < 1.0e-12);
 }
 
+TEST(warmup_request_waits_out_reset_frames) {
+    MiyuraHost::WarmupRequest r;
+    CHECK(!r.Take(false, false));
+    // a plain request: once per rising edge
+    CHECK(r.Take(true, false));
+    CHECK(!r.Take(true, false));
+    CHECK(!r.Take(false, false));
+    // a one-frame pulse on a reset frame, the reset held for one more frame
+    CHECK(!r.Take(true, true));
+    CHECK(!r.Take(false, true));
+    CHECK(r.Take(false, false));
+    CHECK(!r.Take(false, false));
+    // held through the reset: served once
+    CHECK(!r.Take(true, true));
+    CHECK(r.Take(true, false));
+    CHECK(!r.Take(true, false));
+}
+
 TEST(solved_translation_is_for_sheet_bones_on_an_unscaled_component) {
     const float solved[3] = {9.0f, -1.0f, 0.5f};
     const double one[3] = {1.0, 1.0, 1.0}, hundred[3] = {100.0, 100.0, 100.0}, two[3] = {2.0, 2.0, 2.0}, skew[3] = {1.0, 2.0, 1.0};
@@ -473,6 +491,50 @@ TEST(build_discovers_chains_and_cloth_sheets_from_the_unreal_skeleton) {
     const std::vector<int32_t> out = rt.OutputHostBones();
     CHECK_EQ(out.size(), rt.OutputBones().size());
     CHECK(MiyuraHost::BuildSlotPlan(out, ch.rig.sk.parents).ok);
+}
+
+// Unreal gives every leaf bone the end mark. With a skin the weights say where a strand ends.
+TEST(end_bones_of_a_skinned_mesh_do_not_shorten_the_strands) {
+    Character ch = make_character(false);
+    UeRig& r = ch.rig;
+    const double down[3] = {0, 0, -1};
+    std::vector<int> bare, skirt;  // weightless bones; the skinned bone of every column
+    for (int col = 0; col < 12; ++col) {  // a short skirt: one skinned bone and an end bone per column
+        const double a = 6.283185307179586 * col / 12.0;
+        const double root[3] = {17.0 * std::cos(a), 17.0 * std::sin(a), 92.0};
+        const std::vector<int> b = r.chain("skirt_" + std::to_string(col), ch.hips, root, down, 14.0, 2);
+        skirt.push_back(b[0]);
+        bare.push_back(b[1]);
+    }
+    const double at[3] = {-14.0, 0.0, 165.0};
+    for (int b : r.chain("hair_spare", ch.head, at, down, 4.0, 3)) bare.push_back(b);  // no skin at all
+    r.finish();
+    MiyuraHost::SkinData skin;
+    skin.weightOffsets.push_back(0u);
+    for (size_t b = 0; b < r.sk.Count(); ++b) {
+        if (std::find(bare.begin(), bare.end(), static_cast<int>(b)) != bare.end()) continue;
+        const double* m = &r.sk.restMatrices[b * 16];
+        double len = 0.0;
+        for (size_t k = 0; k < 3; ++k) len += (r.sk.tails[b * 3 + k] - r.sk.heads[b * 3 + k]) * m[k];
+        for (int v = 0; v < 12; ++v) {
+            const double u = len * (0.25 + 0.25 * (v / 4)), w = 1.5707963267948966 * (v % 4), rad = static_cast<int>(b) < 40 ? 4.0 : 0.5;
+            for (size_t k = 0; k < 3; ++k) skin.positions.push_back(m[12 + k] + u * m[k] + rad * (std::cos(w) * m[4 + k] + std::sin(w) * m[8 + k]));
+            skin.weightBones.push_back(static_cast<uint32_t>(b));
+            skin.weights.push_back(1.0f);
+            skin.weightOffsets.push_back(static_cast<uint32_t>(skin.weights.size()));
+        }
+    }
+    MiyuraHost::BuildInput in = make_input(r.sk);
+    in.skin = &skin;
+    MiyuraHost::RigRuntime rt;
+    const MiyuraHost::Failure f = rt.Build(in);
+    if (!f.Ok()) std::printf("  build: %s\n", f.Describe().c_str());
+    CHECK(f.Ok());
+    const std::vector<int32_t> out = rt.OutputHostBones();
+    auto driven = [&](int b) { return std::find(out.begin(), out.end(), b) != out.end(); };
+    for (int b : skirt) CHECK(driven(b));
+    for (int b : bare) CHECK(!driven(b));
+    CHECK(driven(bone_index(r.sk, "twintail_R_06")));  // a leaf with skin swings like the bones above it
 }
 
 TEST(output_rotations_are_unit_and_stay_near_rest_for_a_static_pose) {
@@ -1126,6 +1188,36 @@ TEST(hot_update_warmup_state_and_stats) {
     }
     MiyuraHost::ExtensionStatsRecord es;
     CHECK(a.ReadExtensionStats(5u, -1, es));  // X5 runs by default
+    {
+        // an update without a substep clears the per-call counters: the diagnostics keep the last step's
+        MiyuraHost::RigRuntime r;
+        CHECK(r.Build(in).Ok());
+        MiyuraHost::FrameStatsRecord s;
+        auto update = [&](int f, float dt, bool reset) {
+            double* m = r.InMatrices();
+            for (size_t i = 0; i < r.SampleMap().size(); ++i)
+                std::memcpy(m + i * 16, &ch.rig.sk.restMatrices[static_cast<size_t>(r.SampleMap()[i]) * 16], sizeof(double) * 16);
+            MiyuraHost::FrameParams p;
+            p.frameIndex = f;
+            p.dtSeconds = dt;
+            p.reset = reset;
+            p.diagResiduals = true;
+            CHECK(r.Step(p).Ok());
+            CHECK(r.ReadFrameStats(0u, -1, s));
+        };
+        update(0, 1.0f / 60.0f, true);
+        CHECK(MiyuraHost::TakesFrameStats(s, true, true));   // a reset clears
+        for (int f = 1; f < 10; ++f) update(f, 1.0f / 60.0f, false);
+        CHECK(s.residual_mask != 0u);
+        CHECK(MiyuraHost::TakesFrameStats(s, false, true));
+        update(10, 0.0f, false);
+        CHECK_EQ(s.residual_mask, 0u);
+        CHECK(!MiyuraHost::TakesFrameStats(s, false, true));
+        CHECK(MiyuraHost::TakesFrameStats(s, false, false));  // nothing to keep yet
+        update(11, 1.0f / 240.0f, false);                     // shorter than the fixed step
+        CHECK_EQ(s.substeps_executed, 0u);
+        CHECK(!MiyuraHost::TakesFrameStats(s, false, true));
+    }
     // node positions of a hair chain (host units)
     float xyz[3 * 16];
     uint32_t nodes = 0;

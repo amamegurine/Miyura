@@ -23,6 +23,7 @@ inline MiyuraRigStatus status_from_code(uint32_t code) {
     if (code == CODE_NONE) return MIYURA_RIG_OK;
     if (code >= 100 && code <= 114) return MIYURA_RIG_ERR_JSON_SYNTAX;
     switch (code) {
+        case CODE_ASSET_RULE_VERSION:
         case CODE_UNSUPPORTED_SCHEMA_VERSION: return MIYURA_RIG_ERR_UNSUPPORTED_VERSION;
         case CODE_LIMIT_EXCEEDED: return MIYURA_RIG_ERR_LIMIT_EXCEEDED;
         case CODE_NOT_FOUND: return MIYURA_RIG_ERR_NOT_FOUND;

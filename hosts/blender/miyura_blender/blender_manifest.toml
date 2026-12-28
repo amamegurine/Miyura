@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "miyura_blender"
-version = "0.1.2"
+version = "0.1.3"
 name = "Miyura Rig"
 tagline = "头发与裙摆二次运动实时预览与离线烘焙"
 maintainer = "amamegurine"

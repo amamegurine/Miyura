@@ -519,9 +519,9 @@ class TestStatic(unittest.TestCase):
                     self.assertTrue(mname in allowed or mname in stdlib, f"{os.path.basename(f)} imports {mname}")
 
     def test_version_follows_the_release(self):
-        self.assertEqual(miyura_blender.bl_info["version"], (0, 1, 2))
+        self.assertEqual(miyura_blender.bl_info["version"], (0, 1, 3))
         with open(os.path.join(PKG_DIR, "blender_manifest.toml"), encoding="utf-8") as fh:
-            self.assertIn('version = "0.1.2"', fh.read())
+            self.assertIn('version = "0.1.3"', fh.read())
 
 
 class TestRegistration(unittest.TestCase):

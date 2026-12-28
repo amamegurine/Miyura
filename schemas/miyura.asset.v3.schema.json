@@ -477,6 +477,12 @@
                         "string"
                       ]
                     },
+                    "guard_radius": {
+                      "type": [
+                        "number",
+                        "string"
+                      ]
+                    },
                     "radius": {
                       "type": [
                         "number",
@@ -847,6 +853,10 @@
                       "minimum": 0
                     },
                     "min_node_index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "column": {
                       "type": "integer",
                       "minimum": 0
                     }
@@ -1309,6 +1319,10 @@
                     "minimum": 0
                   },
                   "source": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "leg": {
                     "type": "integer",
                     "minimum": 0
                   },

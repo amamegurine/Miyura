@@ -55,7 +55,7 @@ struct FMiyuraNodeState
 	int32 RebuildCount = 0;
 	int32 HotUpdateCount = 0;
 	int32 WarmupCount = 0;
-	bool bWarmupLatch = false;
+	MiyuraHost::WarmupRequest WarmupRequest;
 	FString LastFailure;
 	// statistics of the last step (bCollectStats)
 	bool bHasStats = false;
@@ -312,9 +312,12 @@ bool FAnimNode_MiyuraRig::RestoreState(const TArray<uint8>& In)
 		return false;
 	}
 	State->bPendingReset = false;
+	State->WarmupRequest.pending = false;  // it was for the state just replaced
 	return true;
 }
 
+// TODO: the viewport calls this on the node itself, not through UMiyuraRigLibrary::FindNode, so nothing waits for an evaluation
+// that rebuilds the session meanwhile; the lock covers the debug buffers only, not the session and the skeleton read here.
 bool FAnimNode_MiyuraRig::GetDebugGeometry(FMiyuraNodeDebug& Out) const
 {
 	Out = FMiyuraNodeDebug();
@@ -487,8 +490,8 @@ void FAnimNode_MiyuraRig::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 		FMemory::Memcpy(S.Rt.ArmWorld(), &W.M[0][0], sizeof(double) * 16);
 	}
 
-	// Immediate warm-up on the rising edge of bWarmupNow (from the pose just sampled; skipped on a reset frame)
-	if (bWarmupNow && !S.bWarmupLatch && !S.bPendingReset && !bResetDynamics)
+	// Immediate warm-up on the rising edge of bWarmupNow (from the pose just sampled; a reset frame puts it off to the next)
+	if (S.WarmupRequest.Take(bWarmupNow, S.bPendingReset || bResetDynamics))
 	{
 		const MiyuraHost::Failure W = S.Rt.Warmup(static_cast<uint32_t>(FMath::Clamp(WarmupNowSteps, 1, 600)));
 		if (W.Ok())
@@ -500,7 +503,6 @@ void FAnimNode_MiyuraRig::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 			S.LastFailure = UTF8_TO_TCHAR(W.Describe().c_str());
 		}
 	}
-	S.bWarmupLatch = bWarmupNow;
 
 	// 2) Step
 	const float Dt = static_cast<float>(S.AccumDt * static_cast<double>(FMath::Max(TimeScale, 0.0f)));
@@ -535,11 +537,21 @@ void FAnimNode_MiyuraRig::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 	S.LastStepFailure = 0;
 	if (bCollectStats)
 	{
-		S.bHasStats = S.Rt.ReadFrameStats(0u, -1, S.Stats);
-		static const uint32_t Ids[4] = {2u, 5u, 9u, 12u};
-		for (int k = 0; k < 4; ++k)
+		// Half of all updates can come without time: Sequencer moves the player and the component ticks again
+		MiyuraHost::FrameStatsRecord Now;
+		if (!S.Rt.ReadFrameStats(0u, -1, Now))
 		{
-			S.Rt.ReadExtensionStats(Ids[k], -1, S.ExtStats[k]);  // zero when the extension is not in the session
+			S.bHasStats = false;
+		}
+		else if (MiyuraHost::TakesFrameStats(Now, P.reset, S.bHasStats))
+		{
+			S.bHasStats = true;
+			S.Stats = Now;
+			static const uint32_t Ids[4] = {2u, 5u, 9u, 12u};
+			for (int k = 0; k < 4; ++k)
+			{
+				S.Rt.ReadExtensionStats(Ids[k], -1, S.ExtStats[k]);  // zero when the extension is not in the session
+			}
 		}
 	}
 	if (bDebugDraw)

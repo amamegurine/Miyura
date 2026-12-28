@@ -152,15 +152,19 @@ uint32_t assign_sheet_guards(const PresetSet& ps, const std::vector<ChainTopo>& 
                 continue;
             // Rest-contact exemption: a chain resting on (or inside) the sheet would be pushed at the first frame. Not for the
             // cloth strips that found no sheet of their own (a sash, a flap, a bow on a cord): they are drawn along the skirt
-            // they lie on, and gravity turns them down, straight into it. They keep the distance they are drawn at: their
-            // nodes shrink to it, down to the thickness of the sheet.
+            // they lie on, and gravity turns them down, straight into it. They keep the distance they are drawn at, but no
+            // less than the thickness of the sheet.
             const bool strip = c.skip_reason == MIYURA_RIG_SKIP_SHEET_MISMATCH;
             if (strip && closed_only) continue;  // a v2 asset
             std::vector<double> gap(cb.rows, 1.0e9);
             if (!clear_at_rest(cb, tris, lo, hi, thickness, closed, closed_only, strip ? &gap : nullptr)) continue;
             for (uint32_t i = 1; strip && i < cb.rows; ++i) {
-                float& r = m.core_nodes[bi][i].radius;
-                r = static_cast<float>(min_d(static_cast<double>(r), max_d(gap[i] - thickness, 0.0)));
+                MiyuraChainNodeDesc& nd = m.core_nodes[bi][i];
+                const bool set = (nd.flags & MIYURA_NODE_FLAG_GUARD_RADIUS) != 0u;  // by a sheet before this one
+                const float r = static_cast<float>(max_d(gap[i] - thickness, 0.0));
+                if (!(r < (set ? nd.guard_radius : nd.radius))) continue;
+                nd.flags |= MIYURA_NODE_FLAG_GUARD_RADIUS;
+                nd.guard_radius = r;
             }
             m.core_chains[bi].flags |= MIYURA_CHAIN_FLAG_SHEET_GUARD;
             m.core_chains[bi].sheet_guard_mask |= (1u << s);

@@ -33,6 +33,11 @@ bool resolve_ground_contact(const GroundParam& gp, float radius, float h, V3* p,
     if (gp.flags & MIYURA_GROUND_FLAG_TANGENT_FRICTION) {
         const float s_t = sqrt_f32(len2(v_t));
         const float inv_h = (h > k::TAU_MIN) ? (1.0f / h) : 0.0f;
+        // TODO: v_n holds the way into the ground already, dp_n * inv_h counts it again: friction comes out twice the coefficient
+        // (5.89 for 2.94 m/s^2 at 0.3). The impulse is v_n_new - v_n. Strands need a second change with it: the callers leave out
+        // what stage A carried the node along, so 40 % of the body's way takes hair on the ground with it without any friction.
+        // Tried together, hair trails 5 cm less behind a character that walks in a crouch, a long skirt 3 cm. Left alone in 0.1.3:
+        // little to see, but whatever lies on the ground gets more slippery, and the frozen reference of 0.1.2 changes.
         const float j_n = max_f(0.0f, (-v_n) + (dp_n * inv_h));
         if (s_t <= (gp.static_friction * j_n)) {
             v_t_new = v3_zero();

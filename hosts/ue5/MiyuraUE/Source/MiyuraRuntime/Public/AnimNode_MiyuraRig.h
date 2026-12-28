@@ -22,7 +22,7 @@ struct FMiyuraNodeDiag
 	/** Presets changes taken without a rebuild */
 	int32 HotUpdateCount = 0;
 	int32 WarmupCount = 0;
-	/** Last step's statistics, filled only while bCollectStats is on */
+	/** Statistics of the last update that stepped (or reset), filled only while bCollectStats is on */
 	bool bHasStats = false;
 	uint64 TotalSteps = 0;
 	uint32 SaturationMask = 0;
@@ -100,7 +100,8 @@ struct MIYURARUNTIME_API FAnimNode_MiyuraRig : public FAnimNode_SkeletalControlB
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault, EditCondition = "bOverrideLinearInertia", ClampMin = "0.0", ClampMax = "1.0"))
 	float LinearInertiaOverride = 1.0f;
 
-	/** Rising edge: warm the simulation up from the current pose before this frame's step (no output, no frame advance) */
+	/** Rising edge: warm the simulation up from the current pose before this frame's step (no output, no frame advance).
+	 *  On a reset frame the request waits for the first frame after it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Miyura", AdvancedDisplay, meta = (PinHiddenByDefault))
 	bool bWarmupNow = false;
 

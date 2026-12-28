@@ -20,6 +20,8 @@ constexpr int kRodContactPasses = 3;    // solves with held nodes per substep, w
 // The collision looks at a node again when a solve moved it by more than this since the last look, m. So a solve can
 // leave a node up to this far inside a surface it did not touch before; the next substep's collision finds it.
 constexpr float kRodLookAgain = 0.002f;
+constexpr double kRodCone = 200.0;      // stiffness of a joint past its cone in units of 1 / h^2; a tenth of a contact's
+constexpr double kRodStray = 1.0e-4;    // a solve whose last round still moved a node further than this has not converged, m
 constexpr double kRodMinLen = 1.0e-4;   // shortest segment the energy knows, m
 constexpr double kRodMinDist = 1.0e-7;  // shortest node distance a direction is taken from, m
 constexpr int kBand = 9;                // nodes i-2 .. i couple: half bandwidth 8, and the diagonal
@@ -145,6 +147,7 @@ struct Strand {
     double len[MIYURA_MAX_NODES_PER_CHAIN];
     double mu[MIYURA_MAX_NODES_PER_CHAIN];
     double kt[MIYURA_MAX_NODES_PER_CHAIN];
+    const NodeParam* cone[MIYURA_MAX_NODES_PER_CHAIN];  // the node when its joint has a cone limit, else null
 };
 // The strand at the current iterate.
 struct Pose {
@@ -154,13 +157,13 @@ struct Pose {
     D3 e[MIYURA_MAX_NODES_PER_CHAIN];  // segment direction, unit
     D3 g[MIYURA_MAX_NODES_PER_CHAIN];  // gradient of the bending and length energy by the segment
     double l[MIYURA_MAX_NODES_PER_CHAIN];
+    double kt[MIYURA_MAX_NODES_PER_CHAIN];  // bending stiffness, the cone's included
 };
 
 // Held nodes of the solve after a contact.
 struct Holds {
-    bool on[MIYURA_MAX_NODES_PER_CHAIN];
-    V3 n[MIYURA_MAX_NODES_PER_CHAIN];
-    double off[MIYURA_MAX_NODES_PER_CHAIN];  // the node is held at dot(n, x) >= off
+    uint8_t count[MIYURA_MAX_NODES_PER_CHAIN];
+    RodPlane plane[MIYURA_MAX_NODES_PER_CHAIN][kRodPlanes];  // the node is held at dot(n, x) >= off of every one
 };
 
 void build_strand(const Model& m, const StateView& S, uint32_t c, float h, const RodKeep& keep, const V3* y, Strand& s) {
@@ -190,6 +193,9 @@ void build_strand(const Model& m, const StateView& S, uint32_t c, float h, const
         if (i > 1u) s.mu[i - 1u] = s.mu[i - 1u] + s.mu[i];
         s.x[i] = d3(keep.start[i]);
         s.y[i] = d3(y[i]);
+        const bool limited = (ch.flags & MIYURA_CHAIN_FLAG_ANGLE_LIMIT) != 0u && (nd.flags & MIYURA_NODE_FLAG_HAS_LOCAL_CONE) != 0u &&
+                             (nd.flags & MIYURA_NODE_FLAG_PINNED) == 0u;
+        s.cone[i] = limited ? &nd : nullptr;
 
         // one material: bending stiffness over mass per length = rate^2 * stiffness_length^4, whatever the node spacing
         const double om = (static_cast<double>(ch.stiffness_rate) * nd.stiffness_mul) * keep.stiffness_wet;
@@ -217,12 +223,20 @@ void build_strand(const Model& m, const StateView& S, uint32_t c, float h, const
     }
 }
 
-void pose_strand(const Strand& s, const R3& root, Pose& p) {
+void pose_strand(const Strand& s, const R3& root, double kc, Pose& p) {
     R3 F = root;
     for (uint32_t i = 1u; i < s.n; ++i) {
         p.d[i] = sub_d(s.x[i], s.x[i - 1u]);
         p.t[i] = unit_or(rotate(F, s.rest[i]), s.rest[i]);
-        p.u[i] = rotate(F, s.q[i]);
+        p.kt[i] = s.kt[i];
+        D3 q = s.q[i];
+        V3 on_cone{};
+        if (kc > 0.0 && s.cone[i] != nullptr && past_cone(to_v3(rotate_back(F, p.d[i])), *s.cone[i], &on_cone)) {
+            // two springs on one joint are one, at their weighted mean
+            p.kt[i] = s.kt[i] + kc;
+            q = add_scaled(scaled(s.kt[i] / p.kt[i], q), (kc / p.kt[i]) * s.len[i], d3(on_cone));
+        }
+        p.u[i] = rotate(F, q);
         const double l = dd_detail::sqrt_d(dot_d(p.d[i], p.d[i]));
         p.e[i] = (l > kRodMinDist) ? scaled(1.0 / l, p.d[i]) : p.t[i];
         p.l[i] = (l > kRodMinDist) ? l : kRodMinDist;
@@ -234,7 +248,7 @@ void pose_strand(const Strand& s, const R3& root, Pose& p) {
 void strand_gradient(const Strand& s, double ks, Pose& p) {
     D3 A = D3{{0.0, 0.0, 0.0}};  // torque the nodes below put on the frame
     for (uint32_t i = s.n - 1u; i >= 1u; --i) {
-        const D3 bend = scaled(s.kt[i], sub_d(p.d[i], p.u[i]));
+        const D3 bend = scaled(p.kt[i], sub_d(p.d[i], p.u[i]));
         const double th = dot_d(p.t[i], p.e[i]);
         const D3 cc = scaled(-1.0 / (1.0 + (th > -0.999 ? th : -0.999)), cross_d(p.t[i], p.e[i]));
         const double tw = dot_d(A, p.e[i]);
@@ -256,13 +270,15 @@ void add_node(const Strand& s, const Pose& p, uint32_t i, double ih2, double ks,
         const double below = (i + 1u < s.n) ? p.g[i + 1u].v[a] : 0.0;
         K.r[I + a] = -(((w * (s.x[i].v[a] - s.y[i].v[a])) + p.g[i].v[a]) - below);
     }
-    if (holds == nullptr || !holds->on[i]) return;
-    const D3 n = d3(holds->n[i]);
-    const double pen = dot_d(n, s.x[i]) - holds->off[i];
-    if (round > 0 && pen > 0.0) return;  // one-sided from the second round on: it would be held back
-    for (int a = 0; a < 3; ++a) {
-        K.r[I + a] -= (ks * pen) * n.v[a];
-        for (int e = 0; e < 3; ++e) band_add(K, I + a, I + e, (ks * n.v[a]) * n.v[e]);
+    if (holds == nullptr) return;
+    for (uint32_t k = 0u; k < holds->count[i]; ++k) {
+        const D3 n = d3(holds->plane[i][k].n);
+        const double pen = dot_d(n, s.x[i]) - static_cast<double>(holds->plane[i][k].off);
+        if (round > 0 && pen > 0.0) continue;  // one-sided from the second round on: it would be held back
+        for (int a = 0; a < 3; ++a) {
+            K.r[I + a] -= (ks * pen) * n.v[a];
+            for (int e = 0; e < 3; ++e) band_add(K, I + a, I + e, (ks * n.v[a]) * n.v[e]);
+        }
     }
 }
 
@@ -281,7 +297,7 @@ void add_segment(const Strand& s, const Pose& p, uint32_t i, double ks, double t
         }
     }
     if (i == 1u) {
-        for (int a = 0; a < 3; ++a) band_add(K, a, a, s.kt[i]);
+        for (int a = 0; a < 3; ++a) band_add(K, a, a, p.kt[i]);
         return;
     }
     // residual d_i - R d_{i-1}, R turning the parent segment to the target's direction (scaled to its length)
@@ -303,13 +319,14 @@ void add_segment(const Strand& s, const Pose& p, uint32_t i, double ks, double t
     const int first = (i == 2u) ? 3 : 0;  // x_0 is the root, not an unknown
     for (int g = first; g < 9; ++g) {
         for (int f = first; f <= g; ++f) {
-            band_add(K, off + g, off + f, s.kt[i] * (((J[0][g] * J[0][f]) + (J[1][g] * J[1][f])) + (J[2][g] * J[2][f])));
+            band_add(K, off + g, off + f, p.kt[i] * (((J[0][g] * J[0][f]) + (J[1][g] * J[1][f])) + (J[2][g] * J[2][f])));
         }
     }
 }
 
-// Advances s.x, the first guess, by Newton rounds.
-void solve_strand(const Model& m, const StateView& S, uint32_t c, float h, const V3* acc, const Holds* holds, Strand& s) {
+// Advances s.x, the first guess, by Newton rounds. kc: stiffness of a joint past its cone. False when the rounds ran out with the
+// strand still on its way.
+bool solve_strand(const Model& m, const StateView& S, uint32_t c, float h, const V3* acc, const Holds* holds, double kc, Strand& s) {
     const R3 root = rows_of(S.root_sub1[m.chains[c].root_transform_slot]);
     const double ih2 = 1.0 / (static_cast<double>(h) * h);
     const double ks = kRodStiff * ih2;
@@ -318,9 +335,10 @@ void solve_strand(const Model& m, const StateView& S, uint32_t c, float h, const
     double T[MIYURA_MAX_NODES_PER_CHAIN];
     D3 before[MIYURA_MAX_NODES_PER_CHAIN];  // the last round's step
     double share = 1.0;
+    double most = 0.0;  // the furthest a node went in the round, squared
     K.n = 3 * static_cast<int>(s.n - 1u);
     for (int round = 0; round < kRodRounds; ++round) {
-        pose_strand(s, root, p);
+        pose_strand(s, root, kc, p);
         if (round == 0) {  // tension of the hanging strand as a first guess
             D3 w = D3{{0.0, 0.0, 0.0}};
             for (uint32_t i = s.n - 1u; i >= 1u; --i) {
@@ -346,7 +364,8 @@ void solve_strand(const Model& m, const StateView& S, uint32_t c, float h, const
         // The matrix leaves out what a turned segment does to all the frames below it, so after a hard turn full steps of a
         // long curved strand overshoot, each further than the last. Aitken's rule: the share of the step to take, from how
         // the last two compare; 1 while they shrink as a Newton solve does.
-        double most = 0.0, along = 0.0, across = 0.0;
+        double along = 0.0, across = 0.0;
+        most = 0.0;
         for (uint32_t i = 1u; i < s.n; ++i) {
             const int I = 3 * static_cast<int>(i - 1u);
             const D3 step = D3{{K.r[I], K.r[I + 1], K.r[I + 2]}};
@@ -362,8 +381,9 @@ void solve_strand(const Model& m, const StateView& S, uint32_t c, float h, const
         if (across > 0.0) share = -(share * (along / across));
         share = (share > 0.1) ? ((share < 1.0) ? share : 1.0) : 0.1;
         for (uint32_t i = 1u; i < s.n; ++i) s.x[i] = add_scaled(s.x[i], share, before[i]);
-        if (round > 0 && !(most > (kRodDone * kRodDone))) return;  // held nodes are one-sided from the second round on
+        if (round > 0 && !(most > (kRodDone * kRodDone))) return true;  // held nodes are one-sided from the second round on
     }
+    return !(most > (kRodStray * kRodStray));
 }
 
 }  // namespace
@@ -402,7 +422,7 @@ void integrate_chain_strand(const Model& m, const StateView& S, uint32_t c, floa
 
     Strand s;
     build_strand(m, S, c, h, keep, keep.y, s);
-    solve_strand(m, S, c, h, keep.acc, nullptr, s);
+    solve_strand(m, S, c, h, keep.acc, nullptr, 0.0, s);
 
     const float inv_h = 1.0f / h;
     for (uint32_t i = 1u; i < N; ++i) {
@@ -430,30 +450,29 @@ void integrate_chain_strand(const Model& m, const StateView& S, uint32_t c, floa
 
 namespace {
 
-// Holds node i on the plane one collision look found for it; true when the node was not held before. `look` is contacts
-// itself the first time, with what extensions appended since.
+// Holds node i on the planes one collision look found for it, each next to those of other surfaces found before; true when one
+// is of a surface that did not hold the node yet. `look` is contacts itself the first time, with what extensions appended since.
 bool hold_node(const Model& m, const StateView& S, uint32_t c, float h, const ChainContacts& contacts,
                const ChainContacts& look, uint32_t i, Holds& holds) {
     if ((m.node(c, i).flags & MIYURA_NODE_FLAG_PINNED) != 0u) return false;
     const RodKeep& r = look.rod;
-    V3 n = r.plane_n[i], vel = r.plane_vel[i];
-    double off = r.plane_off[i];
-    if (r.held[i] == 0u || len2(sub(look.norm[i], r.seen_norm[i])) > 0.0f) {
+    bool first = false;
+    auto hold = [&](RodPlane p) {
+        if (!(len2(p.n) > 0.0f)) return;
+        // a node that starts inside comes out slowly; what the surface itself moves, beyond what stage A gave the node, is not
+        // capped
+        const D3 nd = d3(p.n);
+        const double push = dot_d(nd, d3(sub(mul(h, p.vel), contacts.carry[i])));
+        const double out = ((p.from == kRodFromSheet) ? kRodOutSheet : kRodOutBody) * h;
+        const double lim = (dot_d(nd, d3(contacts.rod.start[i])) + (push > 0.0 ? push : 0.0)) + out;
+        if (p.off > lim) p.off = static_cast<float>(lim);
+        first = rod_merge_plane(holds.plane[i], holds.count[i], p) || first;
+    };
+    for (uint32_t k = 0u; k < r.planes[i]; ++k) hold(r.plane[i][k]);
+    if (r.planes[i] == 0u || len2(sub(look.norm[i], r.seen_norm[i])) > 0.0f) {
         // a hit an extension appended has no position of its own: the plane goes through the node
-        n = look.norm[i];
-        vel = look.vel[i];
-        off = dot_d(d3(n), d3(S.p[m.chains[c].first_node + i]));
+        hold(RodPlane{look.norm[i], dot(look.norm[i], S.p[m.chains[c].first_node + i]), look.vel[i], kRodFromExt});
     }
-    if (!(len2(n) > 0.0f)) return false;
-    // a node that starts inside comes out slowly; what the surface itself moves, beyond what stage A gave the node, is not capped
-    const D3 nd = d3(n);
-    const double push = dot_d(nd, d3(sub(mul(h, vel), contacts.carry[i])));
-    const double out = ((r.held[i] == 2u) ? kRodOutSheet : kRodOutBody) * h;
-    const double lim = (dot_d(nd, d3(contacts.rod.start[i])) + (push > 0.0 ? push : 0.0)) + out;
-    const bool first = !holds.on[i];
-    holds.on[i] = true;
-    holds.n[i] = n;
-    holds.off[i] = (off > lim) ? lim : off;
     return first;
 }
 
@@ -480,9 +499,9 @@ void resolve_chain_strand_contacts(const Model& m, const StateView& S, uint32_t 
     V3 seen[MIYURA_MAX_NODES_PER_CHAIN];  // where the collision last looked at the node, or put it
     for (uint32_t i = 1u; i < N; ++i) {
         seen[i] = S.p[b + i];
-        holds.on[i] = false;
+        holds.count[i] = 0u;
         // what an extension moved goes with the node; without a contact plane, so does every push of the collision
-        const V3 shift = (keep.held[i] != 0u) ? add(sub(keep.came[i], keep.solved[i]), sub(S.p[b + i], keep.seen_at[i]))
+        const V3 shift = (keep.planes[i] != 0u) ? add(sub(keep.came[i], keep.solved[i]), sub(S.p[b + i], keep.seen_at[i]))
                                                : sub(S.p[b + i], keep.solved[i]);
         y[i] = add(keep.y[i], shift);
         if (contacts.hit[i] != 0u) hold_node(m, S, c, h, contacts, contacts, i, holds);
@@ -494,14 +513,20 @@ void resolve_chain_strand_contacts(const Model& m, const StateView& S, uint32_t 
     for (uint32_t i = 1u; i < N; ++i) guess[i] = keep.solved[i];
     for (int pass = 0; pass < kRodContactPasses; ++pass) {
         for (uint32_t i = 1u; i < N; ++i) s.x[i] = d3(guess[i]);
-        solve_strand(m, S, c, h, keep.acc, &holds, s);
+        // The matrix does not know how the cones turn with the segments above them, so on a long strand that bends hard over
+        // several held nodes the rounds can run away, a node going 0.4 m in the last one: the strand was flung off at 20 m/s.
+        // Such a substep goes without the cones, and stage E turns the joints back as far as the contacts let it.
+        if (!solve_strand(m, S, c, h, keep.acc, &holds, kRodCone / (static_cast<double>(h) * h), s)) {
+            for (uint32_t i = 1u; i < N; ++i) s.x[i] = d3(guess[i]);
+            solve_strand(m, S, c, h, keep.acc, &holds, 0.0, s);
+        }
         uint64_t moved = 0ULL;
         for (uint32_t i = 1u; i < N; ++i) {
             S.p[b + i] = guess[i] = to_v3(s.x[i]);
             S.p_prev[b + i] = keep.start[i];
             if (len2(sub(S.p[b + i], seen[i])) > (kRodLookAgain * kRodLookAgain)) moved |= 1ULL << i;
         }
-        if (moved == 0ULL) return;
+        if (moved == 0ULL) break;
         ChainContacts found;
         for (uint32_t i = 0u; i < N; ++i) found.carry[i] = contacts.carry[i];
         collide_chain(m, S, c, opts, found, moved);
@@ -520,7 +545,12 @@ void resolve_chain_strand_contacts(const Model& m, const StateView& S, uint32_t 
             S.p[b + i] = guess[i];
             S.p_prev[b + i] = keep.start[i];
         }
-        if (!more) return;
+        if (!more) break;
+    }
+    // for stage E: what every node is held at
+    for (uint32_t i = 1u; i < N; ++i) {
+        contacts.rod.planes[i] = holds.count[i];
+        for (uint32_t k = 0u; k < holds.count[i]; ++k) contacts.rod.plane[i][k] = holds.plane[i][k];
     }
 }
 

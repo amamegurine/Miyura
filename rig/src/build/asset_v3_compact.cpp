@@ -393,6 +393,7 @@ bool asset_v3_export_compact(const Context& c, uint32_t flags, std::string& text
             o.kv_u("source", p.source);
             o.kv_u("layer_mask", p.layer_mask);
             o.kv_i("bone", bid(p.bone));
+            if (p.leg) o.kv_u("leg", 1);
             o.key("local");
             o.doubles(p.local.m, 16);
             o.key("p0");
@@ -880,15 +881,18 @@ bool asset_v3_load_compact(Context& c, const json::Value& doc, Rd& r, AssetState
     }
     const int32_t np = static_cast<int32_t>(n.presets.presets.size());
 
-    // ---- extension settings; the automatic rule versions must be this library's
-    if (!q.each(*bd, "extensions", [&](const json::Value& e, size_t) {
+    // ---- extension settings. Newer automatic rules than this library's are refused; older ones are rebuilt with today's rules,
+    // and `old_rules` (the first of them) is what a different result is reported as
+    std::string old_rules;
+    if (!q.each(*bd, "extensions", [&](const json::Value& e, size_t i) {
             if (!sc.object(e) || !r.keys(e, nullptr, {"id", "mode", "rule_version", "inst"})) return false;
             uint32_t eid = 0, rv = 0;
             if (!q.u32(e, "id", eid) || !q.u32(e, "rule_version", rv)) return false;
             const int32_t reg = ext_index_of_id(eid);
             if (reg < 0) return sc.fail_key(CODE_UNSUPPORTED_SCHEMA_VERSION, "id", e.find("id"));
-            if (rv != ext_def(static_cast<uint32_t>(reg)).rule_version)
-                return sc.fail_key(CODE_UNSUPPORTED_SCHEMA_VERSION, "rule_version", e.find("rule_version"));
+            const uint32_t have = ext_def(static_cast<uint32_t>(reg)).rule_version;
+            if (rv > have) return sc.fail_key(CODE_ASSET_RULE_VERSION, "rule_version", e.find("rule_version"));
+            if (rv < have && old_rules.empty()) old_rules = "/editor/miyura_rig/extensions/" + std::to_string(i) + "/rule_version";
             std::string mode;
             if (!q.str(e, "mode", mode, 16)) return false;
             uint32_t mv = 3u;
@@ -981,14 +985,16 @@ bool asset_v3_load_compact(Context& c, const json::Value& doc, Rd& r, AssetState
     if (n.colliders.size() > MIYURA_MAX_COLLIDERS) return sc.fail_key(CODE_LIMIT_EXCEEDED, "colliders");
     if (!q.each(*bd, "prims", [&](const json::Value& e, size_t) {
             if (!sc.object(e) ||
-                !r.keys(e, nullptr, {"id", "kind", "source", "layer_mask", "bone", "local", "p0", "p1", "radii", "surface"}))
+                !r.keys(e, nullptr, {"id", "kind", "source", "layer_mask", "bone", "leg", "local", "p0", "p1", "radii", "surface"}))
                 return false;
             NativePrim p;
             float s[4];
+            uint32_t leg = 0;
             if (!q.u32(e, "id", p.id) || !q.u32(e, "kind", p.kind) || !q.u32(e, "source", p.source) ||
                 !q.u32(e, "layer_mask", p.layer_mask) || !q.bone(e, "bone", map, p.bone) || !q.m4(e, "local", p.local) ||
-                !q.v3(e, "p0", p.p0) || !q.v3(e, "p1", p.p1) || !q.v3(e, "radii", p.radii))
+                !q.v3(e, "p0", p.p0) || !q.v3(e, "p1", p.p1) || !q.v3(e, "radii", p.radii) || !q.u32(e, "leg", leg, false))
                 return false;
+            p.leg = leg != 0u;
             const json::Value* s4 = r.field(e, "surface");
             if (!s4) return false;
             sc.push("surface");
@@ -1095,16 +1101,17 @@ bool asset_v3_load_compact(Context& c, const json::Value& doc, Rd& r, AssetState
         if (err.path.empty()) err.path = "/editor/miyura_rig";
         return false;
     }
+    auto differs = [&](const std::string& path) {
+        err = Error();
+        err.code = old_rules.empty() ? CODE_ASSET_DIGEST_MISMATCH : CODE_ASSET_RULE_VERSION;
+        err.path = old_rules.empty() ? path : old_rules;
+        err.object_kind = OBJ_MODEL;
+        return false;
+    };
     bool ext_same = n.model.ext.size() == want_ext.size();
     for (size_t i = 0; ext_same && i < want_ext.size(); ++i)
         ext_same = n.model.ext[i].id == want_ext[i].id && n.model.ext[i].version == want_ext[i].version;
-    if (!ext_same) {
-        err = Error();
-        err.code = CODE_ASSET_DIGEST_MISMATCH;
-        err.path = "/metadata/extensions";
-        err.object_kind = OBJ_MODEL;
-        return false;
-    }
+    if (!ext_same) return differs("/metadata/extensions");
     MiyuraDigestSet dg;
     if (!asset_model_digests(n.model, dg, err)) {
         err.path = "/editor/miyura_rig";
@@ -1113,13 +1120,7 @@ bool asset_v3_load_compact(Context& c, const json::Value& doc, Rd& r, AssetState
     const uint8_t* got[3] = {dg.topology, dg.config, dg.params};
     const char* dk[3] = {"topology", "config", "params"};
     for (int k = 0; k < 3; ++k)
-        if (hex_bytes(got[k], 32) != want_digest[k]) {
-            err = Error();
-            err.code = CODE_ASSET_DIGEST_MISMATCH;
-            err.path = std::string("/metadata/digests/") + dk[k];
-            err.object_kind = OBJ_MODEL;
-            return false;
-        }
+        if (hex_bytes(got[k], 32) != want_digest[k]) return differs(std::string("/metadata/digests/") + dk[k]);
 
     // ---- commit: a pipeline context, built
     MiyuraRigAssetInfo& info = st.info;

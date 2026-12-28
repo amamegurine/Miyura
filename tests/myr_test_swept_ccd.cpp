@@ -4,6 +4,7 @@
 #include <cstring>
 #include <vector>
 
+#include "collision/myr_collision.h"
 #include "miyura/miyura.h"
 #include "test_util.h"
 #include "tfw.h"
@@ -154,6 +155,111 @@ TEST(dykstra_4_halfspace_concave_crevice) {
     CHECK(p1[2] < -0.015f);  // cleanly expelled out of the V-crevice toward -Z
 
     miyura_destroy(inst);
+}
+
+namespace {
+
+using miyura::V3;
+
+// The surface of a tapered capsule is the hull of its two end spheres: the distance to it is the least one to the spheres
+// between them, whose radius runs linearly along the axis. Found by looking at all of them.
+double true_distance(V3 p, V3 a, V3 b, double ra, double rb) {
+    double best = 1.0e9;
+    for (int k = 0; k <= 1000; ++k) {
+        const double s = k / 1000.0;
+        const double x = p.x - (a.x + s * (b.x - a.x)), y = p.y - (a.y + s * (b.y - a.y)), z = p.z - (a.z + s * (b.z - a.z));
+        best = std::fmin(best, std::sqrt(x * x + y * y + z * z) - (ra + s * (rb - ra)));
+    }
+    return best;
+}
+
+struct Taper {
+    float ra, rb, len;
+};
+// the two of the old error figures, thin end first, a steep one, one end inside the other, a plain capsule
+const Taper kTapers[] = {{0.08f, 0.05f, 0.40f}, {0.10f, 0.05f, 0.12f}, {0.03f, 0.09f, 0.20f}, {0.10f, 0.02f, 0.09f},
+                         {0.10f, 0.03f, 0.05f}, {0.03f, 0.10f, 0.05f}, {0.06f, 0.06f, 0.20f}};
+
+float rnd(uint32_t& s, float lo, float hi) {
+    s = s * 1664525u + 1013904223u;
+    return lo + (hi - lo) * (static_cast<float>(s >> 8) / 16777216.0f);
+}
+
+miyura::ColliderParam taper_param(const Taper& t, bool swept) {
+    miyura::ColliderParam cp{};
+    cp.kind = MIYURA_COLLIDER_TAPERED_CAPSULE;
+    cp.flags = swept ? MIYURA_COLL_FLAG_SWEPT_CCD : 0u;
+    cp.transform_slot = -1;
+    cp.radii = V3{t.ra, t.rb, 0.0f};
+    return cp;
+}
+
+}  // namespace
+
+TEST(tapered_capsule_distance_is_the_one_to_its_hull) {
+    uint32_t seed = 7u;
+    for (const Taper& t : kTapers) {
+        const V3 a{0.01f, 0.30f, -0.02f}, b = miyura::add(a, miyura::mul(t.len, miyura::normalize_or(V3{0.3f, -1.0f, 0.2f}, V3{0, 1, 0})));
+        double worst = 0.0;
+        for (int k = 0; k < 400; ++k) {
+            const V3 p{rnd(seed, -0.25f, 0.25f), rnd(seed, -0.25f, 0.55f), rnd(seed, -0.25f, 0.25f)};
+            V3 q{};
+            float r = 0.0f;
+            const double d = miyura::eval_capsule_sdf(p, a, b, t.ra, t.rb, 0.01f, &q, &r);
+            worst = std::fmax(worst, std::fabs(d - (true_distance(p, a, b, t.ra, t.rb) - 0.01)));
+        }
+        if (worst > 2.0e-6) std::printf("  radii %g / %g over %g m: off by %.3f mm\n", t.ra, t.rb, t.len, worst * 1000.0);
+        CHECK(worst <= 2.0e-6);
+    }
+}
+
+// A shallow hit (deeper ones, and strokes right through the axis, go by other rules that a plain capsule shares).
+TEST(a_shallow_hit_on_a_tapered_capsule_ends_on_its_hull) {
+    const miyura::M4 id = miyura::m4_identity();
+    uint32_t seed = 11u;
+    for (const Taper& t : kTapers) {
+        const V3 a{0.0f, 0.0f, 0.0f}, b{0.0f, t.len, 0.0f};
+        const double shallow = -0.4 * std::fmin(t.ra, t.rb);
+        double point = 0.0, edge = 0.0;
+        int points = 0, edges = 0;
+        for (int k = 0; k < 1500; ++k) {
+            const V3 from{rnd(seed, 0.13f, 0.2f), rnd(seed, -0.15f, t.len + 0.15f), rnd(seed, -0.05f, 0.05f)};
+            const V3 to{rnd(seed, 0.01f, 0.12f), from.y, from.z};
+            const double d = true_distance(to, a, b, t.ra, t.rb);
+            if (d > 0.004 || d < shallow) continue;
+            for (bool swept : {false, true}) {
+                V3 p = to;
+                uint32_t hits = 0;
+                float pen = 0.0f;
+                if (!miyura::resolve_point_collider(taper_param(t, swept), a, b, a, b, id, 1.0f, 0.005f, from, &p, nullptr, V3{}, false,
+                                                    nullptr, &hits, &hits, &hits, &pen)) {
+                    point = 1.0;  // it was inside
+                    continue;
+                }
+                ++points;
+                point = std::fmax(point, std::fabs(0.005 - true_distance(p, a, b, t.ra, t.rb)));
+            }
+            // an edge through the point: the depth is that of its deepest point
+            const V3 half{0.02f, -0.06f, 0.03f}, u = miyura::sub(to, half), v = miyura::add(to, half);
+            double least = 1.0e9;
+            for (int e = 0; e <= 200; ++e)
+                least = std::fmin(least, true_distance(miyura::add(u, miyura::mul(static_cast<float>(e) / 200.0f, miyura::sub(v, u))), a, b, t.ra, t.rb));
+            if (least < shallow) continue;
+            V3 u1 = u, v1 = v, n{};
+            const V3 lo{-1.0f, -1.0f, -1.0f}, hi{1.0f, 1.0f, 1.0f};
+            float pen = 0.0f;
+            const bool hit = miyura::resolve_warp_edge_capsule_ccd(taper_param(t, false), a, b, a, b, id, 1.0f, 0.005f, false, lo, hi, u, v,
+                                                                   &u1, &v1, 1.0f, 1.0f, &n, &pen);
+            ++edges;
+            edge = std::fmax(edge, std::fabs((hit ? pen : 0.0) - (0.005 - least)));
+        }
+        if (point > 5.0e-6 || edge > 5.0e-5)
+            std::printf("  radii %g / %g over %g m: points end %.3f mm off the hull, the depth of edges is %.3f mm off\n", t.ra, t.rb, t.len,
+                        point * 1000.0, edge * 1000.0);
+        CHECK(points > 20 && edges > 10);
+        CHECK(point <= 5.0e-6);
+        CHECK(edge <= 5.0e-5);
+    }
 }
 
 TFW_MAIN()

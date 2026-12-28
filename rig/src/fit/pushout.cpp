@@ -59,17 +59,26 @@ bool rest_clear(const Collider& c, double depth, Slot& s) {
 
 double collider_depth(const Collider& c, const V3& p, double scale, double r_node, V3& normal) {
     switch (c.kind) {
-        case MIYURA_COLLIDER_TAPERED_CAPSULE: {
+        case MIYURA_COLLIDER_TAPERED_CAPSULE: {  // the hull of the end spheres, as the core (closest_point_on_taper_param)
             const V3 ab = c.b - c.a;
-            const double l2 = dot3(ab, ab);
+            const double l2 = dot3(ab, ab), dr = (c.radii.x - c.radii.y) * scale, slope2 = l2 - dr * dr;
             double t = 0.0;
-            if (l2 > 1.0e-18) t = clamp_d(dot3(p - c.a, ab) / l2, 0.0, 1.0);
+            if (dr != 0.0 && (!(slope2 > 1.0e-6 * l2) || !(l2 > 1.0e-12))) {
+                t = dr > 0.0 ? 0.0 : 1.0;  // one end sphere holds the other
+            } else if (l2 > 1.0e-18) {
+                const double foot = dot3(p - c.a, ab) / l2;
+                const double lean = dr != 0.0 ? len3((p - c.a) - foot * ab) * dr / sqrt_d(slope2 * l2) : 0.0;
+                t = clamp_d(foot - lean, 0.0, 1.0);
+            }
             const V3 d = p - (c.a + t * ab);
             const double dist = len3(d);
             const double r_c = (c.radii.x + t * (c.radii.y - c.radii.x)) * scale;
             normal = dist > 1.0e-9 ? (1.0 / dist) * d : norm3(cross3(norm3(ab, v3(0.0, 1.0, 0.0)), v3(0.0, 1.0, 0.0)), v3(1.0, 0.0, 0.0));
             return (r_c + r_node) - dist;
         }
+        // TODO: round edges and corners here, sharp ones in the core (resolve_point_collider grows the box by the node radius on
+        // every axis): a node this leaves alone can still be pushed in the first step, by up to 0.29 of its radius beside an
+        // edge and 0.42 beside a corner.
         case MIYURA_COLLIDER_OBB: {
             const V3 l = m4_inv_point(c.frame, p) - c.p0;
             const double q[3] = {std::fabs(l.x) - c.radii.x, std::fabs(l.y) - c.radii.y, std::fabs(l.z) - c.radii.z};

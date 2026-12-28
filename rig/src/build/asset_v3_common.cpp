@@ -58,6 +58,7 @@ const AssetField kNode[] = {
     MYR_AF(MiyuraChainNodeDesc, cone_limit_pos_z, AF_F32, 1),
     MYR_AF(MiyuraChainNodeDesc, cone_limit_neg_z, AF_F32, 1),
     MYR_AF(MiyuraChainNodeDesc, max_angular_speed, AF_F32, 1),
+    MYR_AF_WITH(MiyuraChainNodeDesc, guard_radius, AF_F32, MIYURA_NODE_FLAG_GUARD_RADIUS),
 };
 const AssetField kOverride[] = {
     MYR_AF(MiyuraColliderOverride, collider_index, AF_U32, 1),

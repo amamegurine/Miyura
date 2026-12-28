@@ -187,6 +187,7 @@ Collider collider_from_prim(const NativePrim& p, const Skeleton& sk, const BodyF
     if (round && p.bone >= 0 && (part == MIYURA_RIG_ZONE_LAYER_FOREARM_HAND || part == MIYURA_RIG_ZONE_LAYER_UPPER_ARM))
         k.core_flags |= MIYURA_COLL_FLAG_SWEPT_CCD;
     if (p.barrier_w > 0.0f) k.core_flags |= MIYURA_COLL_FLAG_NEAR_BARRIER;
+    if (p.leg && p.bone >= 0) k.core_flags |= MIYURA_COLL_FLAG_LEG;
     return k;
 }
 

@@ -200,16 +200,22 @@ TEST(a_strip_on_the_skirt_is_guarded_and_keeps_its_distance) {
     CHECK(guarded(h, front));
     CHECK_EQ(model(h).core_chains[static_cast<size_t>(front.core)].sheet_guard_mask, 1u);
     CHECK_EQ(nodes(h, front).size(), static_cast<size_t>(kFrontBones + 1));
-    bool shrunk = false;
+    bool nearer = false;
     for (size_t i = 1; i < nodes(h, front).size(); ++i) {
         const float drawn = 0.010f + 0.010f * static_cast<float>(i) / static_cast<float>(kFrontBones);
+        const MiyuraChainNodeDesc& nd = nodes(h, front)[i];
         const float preset = nodes(bare, front0)[i].radius;
-        const float want = std::max(0.0f, std::min(preset, drawn - kThickness));
-        CHECK(std::fabs(nodes(h, front)[i].radius - want) < 2.0e-4f);
-        CHECK(nodes(h, front)[i].radius >= 0.0f);
-        shrunk = shrunk || nodes(h, front)[i].radius < preset;
+        CHECK_EQ(nd.radius, preset);  // what keeps the strip off the body and the ground is not the guard's to change
+        const float want = std::max(0.0f, drawn - kThickness);
+        if (want < preset) {
+            CHECK((nd.flags & MIYURA_NODE_FLAG_GUARD_RADIUS) != 0u);
+            CHECK(std::fabs(nd.guard_radius - want) < 2.0e-4f);
+            nearer = true;
+        } else {
+            CHECK((nd.flags & MIYURA_NODE_FLAG_GUARD_RADIUS) == 0u && nd.guard_radius == 0.0f);
+        }
     }
-    CHECK(shrunk);
+    CHECK(nearer);
     CHECK(!guarded(h, back));
     CHECK_EQ(nodes(h, back).size(), nodes(bare, back0).size());
     for (size_t i = 0; i < nodes(h, back).size() && i < nodes(bare, back0).size(); ++i)

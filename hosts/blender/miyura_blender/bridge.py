@@ -10,7 +10,7 @@ import shutil
 import time
 
 ABI_MAJOR = 2
-NEED = (2, 1, 2)  # rig ABI major, minor, patch this add-on is written for
+NEED = (2, 1, 3)  # rig ABI major, minor, patch this add-on is written for
 NEED_CORE_MAJOR, NEED_CORE_MINOR = 2, 1
 OK = 0
 by = ct.byref
@@ -244,7 +244,7 @@ class Lib:
     def need(self, name):
         if not self.has(name):
             raise AbiMismatch(self.limit or f"miyura.dll {self.version_text()} has no miyura_rig_{name}. "
-                              "Install the add-on package that matches v0.1.2.")
+                              "Install the add-on package that matches v0.1.3.")
 
     def version_text(self):
         return "Rig ABI {}.{}.{} (core ABI {}.{})".format(*self.version, *self.core_version)
@@ -383,7 +383,7 @@ def load_lib(dll=""):
         status = f(by(v))
     except AttributeError:
         raise AbiMismatch("This miyura.dll is not a Miyura Rig ABI 2.x library (no miyura_rig_query_version). "
-                          "Install the add-on package that matches v0.1.2.") from None
+                          "Install the add-on package that matches v0.1.3.") from None
     if status != OK or v.abi_major != ABI_MAJOR:
         raise AbiMismatch(f"miyura.dll speaks Rig ABI {v.abi_major}.{v.abi_minor}, this add-on needs {ABI_MAJOR}.x. "
                           "Install the matching add-on package.")
@@ -391,7 +391,7 @@ def load_lib(dll=""):
     lib.version, lib.core_version = (v.abi_major, v.abi_minor, v.patch), (v.core_abi_major, v.core_abi_minor)
     if lib.version[1:] < NEED[1:] or v.core_abi_major != NEED_CORE_MAJOR or v.core_abi_minor < NEED_CORE_MINOR:
         lib.limit = (f"miyura.dll is {lib.version_text()}; this feature needs Rig ABI {NEED[0]}.{NEED[1]}.{NEED[2]} on core ABI "
-                     f"{NEED_CORE_MAJOR}.{NEED_CORE_MINOR} or later. Install the add-on package that matches v0.1.2.")
+                     f"{NEED_CORE_MAJOR}.{NEED_CORE_MINOR} or later. Install the add-on package that matches v0.1.3.")
     return lib
 
 

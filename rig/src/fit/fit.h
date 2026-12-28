@@ -7,6 +7,9 @@
 
 namespace miyura_rig {
 
+// Per bone: 1 = a body bone of a leg: the feet and what they hang from, up to the pelvis.
+std::vector<uint8_t> leg_bones(const Skeleton& sk, const BodyFrame& fr);
+
 // Fits one capsule per body core bone. Radius = P85 of skin vertex distance to the bone axis (weights > 0.25), clamped to
 // [0.015, 0.18] * H_rig; without skin the radius comes from the bone length relative to H_rig. Bones of `chains` keep
 // their skin to themselves; a v2 asset keeps the fit it was written with (none of the shadow bone, pelvis, foot or

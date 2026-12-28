@@ -100,6 +100,8 @@ ObjectWorld::ObjectWorld(const Model& m, const StateView& s, const StepRuntimeOp
     held.coll_sub_b1 = s.held_sub_b1;
     held.coll_sub_m1 = s.held_sub_m1;
     const float n = static_cast<float>(o.substeps);
+    // TODO: no trunc here, while collider_surface_velocity reads it: a truncated collider would seem to move backwards to a
+    // held object. Only the test fixtures truncate colliders so far.
     prepare_substep_colliders(m, held, static_cast<float>(o.substep) / n, static_cast<float>(o.substep + 1u) / n);
     S = &held;
 }

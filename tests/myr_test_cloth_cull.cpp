@@ -534,7 +534,8 @@ TEST(culled_collisions_give_the_bits_of_the_plain_loops) {
             scatter(g, m, S);
             std::memset(S.sheet_stats, 0, sizeof(MiyuraFrameStats));
             SheetActiveColliders act;
-            gather_sheet_active_colliders(m, S, 0u, act);
+            const uint8_t none[MIYURA_MAX_COLLIDERS] = {};
+            gather_sheet_active_colliders(m, S, 0u, none, act);
             for (uint32_t it = 0; it < 4u; ++it) {
                 project_sheet_constraints(m, S, 0u, 14400.0f);
                 if (plain) {

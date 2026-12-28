@@ -32,7 +32,7 @@ extern "C" {
  * ==================================================================== */
 #define MIYURA_ABI_MAJOR          2u
 #define MIYURA_ABI_MINOR          1u
-#define MIYURA_VERSION_PATCH      2u
+#define MIYURA_VERSION_PATCH      3u
 #define MIYURA_SNAPSHOT_MAGIC_U64 0x545341525559494DULL /* "MIYURAST" little-endian */
 /* MIYURAST v2: written by v2-compatible instances only; its header minor field is always 0. */
 #define MIYURA_SNAPSHOT_VERSION   2u
@@ -121,7 +121,11 @@ typedef int32_t MiyuraStatus;
 #define MIYURA_COLL_FLAG_SWEPT_CCD             (1u << 1)
 #define MIYURA_COLL_FLAG_NEAR_BARRIER          (1u << 2)
 #define MIYURA_COLL_FLAG_ONE_SIDED_GUARD       (1u << 3)
-#define MIYURA_COLL_FLAGS_KNOWN                0x0000000Fu
+/* A capsule of a leg (thigh, shin, foot): it belongs inside the tube of a skirt. When a kick has taken the leg out over the top
+ * of a closed ring with MIYURA_SHEET_FLAG_MOVING_BODY, the leg lets go of the cloth until it is back in the tube; without the
+ * mark it goes on pushing the cloth to the wrong side. */
+#define MIYURA_COLL_FLAG_LEG                   (1u << 4)
+#define MIYURA_COLL_FLAGS_KNOWN                0x0000001Fu
 
 /* MiyuraColliderOverride.flags */
 #define MIYURA_COLL_OVR_TIGHTEN_RADIUS         (1u << 0)
@@ -140,7 +144,10 @@ typedef int32_t MiyuraStatus;
 #define MIYURA_NODE_FLAG_ALLOW_PIN_BLEND       (1u << 1)
 #define MIYURA_NODE_FLAG_HAS_LOCAL_CONE        (1u << 2)
 #define MIYURA_NODE_FLAG_LIMIT_ANGULAR_SPEED   (1u << 3)
-#define MIYURA_NODE_FLAGS_KNOWN                0x0000000Fu
+/* The node keeps guard_radius instead of radius, plus the thickness of the sheet, from the sheets that guard its chain: a strip
+ * drawn close to a skirt stays at the distance it is drawn at, and its radius still keeps it off the body and the ground. */
+#define MIYURA_NODE_FLAG_GUARD_RADIUS          (1u << 4)
+#define MIYURA_NODE_FLAGS_KNOWN                0x0000001Fu
 
 /* MiyuraChainDesc.solver_profile */
 #define MIYURA_CHAIN_PROFILE_DIRECT_SPRING     0u
@@ -391,7 +398,7 @@ typedef struct MiyuraColliderOverride {
     uint32_t column;             /* with MIYURA_COLL_OVR_COLUMN, else 0 */
 } MiyuraColliderOverride;
 
-/* 6. MiyuraChainNodeDesc (64 B, align 4) */
+/* 6. MiyuraChainNodeDesc (68 B, align 4) */
 typedef struct MiyuraChainNodeDesc {
     uint32_t struct_size;
     uint32_t flags;
@@ -407,6 +414,7 @@ typedef struct MiyuraChainNodeDesc {
     float    cone_limit_pos_z;
     float    cone_limit_neg_z;
     float    max_angular_speed;
+    float    guard_radius;       /* with MIYURA_NODE_FLAG_GUARD_RADIUS, else 0 */
 } MiyuraChainNodeDesc;
 
 /* 7. MiyuraChainDesc (144 B, align 8) */
@@ -1104,13 +1112,14 @@ MIYURA_CHECK_OFF(MiyuraColliderOverride, node_exclude_mask, 16);
 MIYURA_CHECK_OFF(MiyuraColliderOverride, min_node_index, 24);
 MIYURA_CHECK_OFF(MiyuraColliderOverride, column, 28);
 
-MIYURA_CHECK_SIZE(MiyuraChainNodeDesc, 64, 4);
+MIYURA_CHECK_SIZE(MiyuraChainNodeDesc, 68, 4);
 MIYURA_CHECK_OFF(MiyuraChainNodeDesc, struct_size, 0);
 MIYURA_CHECK_OFF(MiyuraChainNodeDesc, rest_local_pos, 8);
 MIYURA_CHECK_OFF(MiyuraChainNodeDesc, bone_length, 20);
 MIYURA_CHECK_OFF(MiyuraChainNodeDesc, mass, 24);
 MIYURA_CHECK_OFF(MiyuraChainNodeDesc, cone_limit_pos_x, 44);
 MIYURA_CHECK_OFF(MiyuraChainNodeDesc, max_angular_speed, 60);
+MIYURA_CHECK_OFF(MiyuraChainNodeDesc, guard_radius, 64);
 
 MIYURA_CHECK_SIZE(MiyuraWindFieldDesc, 64, 4);
 MIYURA_CHECK_OFF(MiyuraWindFieldDesc, struct_size, 0);

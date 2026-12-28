@@ -390,6 +390,28 @@ class TestAssetV3(unittest.TestCase):
         self.assertIn(b'"hex_f32"', raw["hex"])
         self.assertAlmostEqual(recipe["nominal_frame_dt"], 1 / 24, places=7)  # the scene frame rate (24 fps in the mock)
 
+    def test_column_overrides_match_the_schema(self):
+        """A skirt so narrow that some columns start inside the thighs: only those columns carry collider overrides."""
+        r = new_rig(skirt_r=0.12)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "snug.miyura")
+            assets.export(r.cb, r.p, path, True, False)
+            with open(path, "rb") as f:
+                data = f.read()
+        doc = json.loads(data)
+        sheets = doc["model"]["sheets"]
+        cols = {o["column"] for s in sheets for o in s["collider_overrides"] if "column" in o}
+        self.assertTrue(cols, "no per-column override: the case does not test anything")
+        self.assertFalse(D.schema_errors(doc, SCHEMA3))
+        self.assertTrue(assets.inspect(bridge.load_lib(DLL), data)["loadable"])
+        # a column belongs to sheets only, and it is a count
+        o = next(o for s in sheets for o in s["collider_overrides"] if "column" in o)
+        doc["model"]["chains"][0]["collider_overrides"] = [dict(o)]
+        self.assertTrue(any("unexpected key column" in e for e in D.schema_errors(doc, SCHEMA3)))
+        doc["model"]["chains"][0]["collider_overrides"] = []
+        o["column"] = -1
+        self.assertTrue(D.schema_errors(doc, SCHEMA3))
+
     def test_round_trip_is_bit_identical_in_both_forms(self):
         r = new_rig(helpers=6, sway=0.2)
         ref, n_chains = self._run(r)
@@ -890,6 +912,32 @@ class TestOddInputs(unittest.TestCase):
         finally:
             model.close()
 
+    def test_a_pmx_tip_mark_on_a_skinned_last_bone_does_not_take_it_out_of_its_strand(self):
+        """mmd_tools marks a bone without a display target as a tip. Where the author left out the weightless end bone, that is
+        the last skinned bone: one of two equal strands was a bone shorter than the other, a strand of two bones did not swing."""
+        def driven(tips, bare=()):
+            r = new_rig()
+            off = {r.bone(n) for n in bare}
+            v = r.mesh.data.vertices
+            keep = [i for i, x in enumerate(v) if x.groups[0].group not in off]
+            r.mesh.data = types.SimpleNamespace(vertices=H.Verts(v.co[keep], [v[i].groups for i in keep]))
+            for n in tips:
+                r.pbs[r.bone(n)].mmd_bone = types.SimpleNamespace(is_tip=True)
+            lib = bridge.load_lib(DLL)
+            m = sampling.make_model(lib, r.arm, r.p)
+            sess = sampling.Session(lib, m, r.p)
+            out = {r.names[int(i)] for i in sess.rows if r.names[int(i)].startswith("twintail_")}
+            sess.close()
+            m.close()
+            return out
+        every = driven(())
+        last = max(n for n in every if n.startswith("twintail_L"))
+        self.assertEqual(driven((last,)), every)
+        # a tip without skin stays the end of its strand, and so does one inside a strand: the root bone of a hair accessory
+        self.assertEqual(driven((last,), bare=(last,)), every - {last})
+        first = min(n for n in every if n.startswith("twintail_L"))
+        self.assertNotIn(first, driven((first,)))
+
     def test_no_skin_no_chains_and_unmapped_groups_do_not_crash(self):
         lib = bridge.load_lib(DLL)
         r = new_rig(skin=False)
@@ -921,11 +969,41 @@ class TestOddInputs(unittest.TestCase):
         res = simulate(r, n, pose)
         self.assertTrue(res["finite"])
         self.assertLess(res["away"], 0.6, "the skirt flew away from the body")
-        # The columns are too short to go over a level thigh. They used to stretch to 2.7 times their length instead; now they keep
-        # it, and one or two of the 72 edges are up to 27 mm inside the thigh in 8 of the 40 frames.
-        # TODO: the length limit runs after the last collision pass and has the last word there.
+        # The columns are too short to go over a level thigh. They used to stretch to 2.7 times their length instead.
         self.assertLess(res["stretch"], 1.03)
-        self.assertGreater(res["clear"], -0.032)
+        self.assertGreater(res["clear"], 0.010)  # 12 mm
+
+    def test_a_squat_does_not_pull_the_skirt_into_the_thighs(self):
+        """Both thighs a little above the level: the columns are too short to go around, and the length limit, which has the last
+        word, pulled them 12 mm inside. On a limb it now leaves an edge up to 12 % longer."""
+        ease = lambda x: min(max(x, 0.0), 1.0) ** 2 * (3.0 - 2.0 * min(max(x, 0.0), 1.0))  # noqa: E731
+        for side in (1, -1):
+            r = new_rig()
+
+            def pose(f, r=r, side=side):
+                a = -side * math.radians(95) * ease((f - 5) / 12)
+                both, other = r.swing("upper_leg_L", (1, 0, 0), a), r.swing("upper_leg_R", (1, 0, 0), a)
+                for i in r.subtree("upper_leg_R"):
+                    both[i] = other[i]
+                r.mats[:] = both
+            res = simulate(r, 50, pose)
+            self.assertTrue(res["finite"])
+            self.assertLess(res["away"], 0.6)
+            self.assertLess(res["stretch"], 1.121)
+            self.assertGreater(res["clear"], -0.008)  # -7.3 mm, on the other side 11.5
+
+    def test_a_kick_over_the_waistband_does_not_leave_the_skirt_between_the_legs(self):
+        """The leg goes out over the front of the skirt. On its way down it used to push the skirt before it, and in 23 of 30 kicks
+        the skirt stayed on the wrong side of the leg: 2 to 9 mm of clearance at the end instead of the 13.6 it hangs with."""
+        ease = lambda x: min(max(x, 0.0), 1.0) ** 2 * (3.0 - 2.0 * min(max(x, 0.0), 1.0))  # noqa: E731
+        for top, up, down in ((100, 6, 7), (130, 6, 7), (140, 8, 12)):
+            r = new_rig()
+            lift = lambda f: math.radians(top) * ease((f - 7) / up) * (1.0 - ease((f - 19) / down))  # noqa: E731
+            pose = lambda f: r.mats.__setitem__(slice(None), r.swing("upper_leg_L", (1, 0, 0), -lift(f)))  # noqa: E731
+            res = simulate(r, 60, pose)
+            self.assertTrue(res["finite"])
+            self.assertLess(res["away"], 0.6)
+            self.assertGreater(res["clear_last"], 0.0125, f"{top} degrees")
 
     def test_initial_snug_skirt_is_pushed_out_gently(self):
         r = new_rig(skirt_r=0.12)  # skirt roots start inside the hip capsule

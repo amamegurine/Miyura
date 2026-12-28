@@ -109,20 +109,29 @@ MiyuraStatus read_sheet_debug_mesh(
     MiyuraSheetDebugParticle* out_particles, uint32_t particle_cap, uint32_t* out_particle_count,
     MiyuraSheetDebugEdge* out_edges, uint32_t edge_cap, uint32_t* out_edge_count);
 
+// Colliders that let go of sheet s for the coming substep: limbs whose axis has left the tube of a closed ring through the cloth
+// (MIYURA_SHEET_FLAG_MOVING_BODY). Call before advance_sheet_free_motion: the cloth and the colliders then stand as the last
+// substep left them. out: MIYURA_MAX_COLLIDERS entries, nonzero = let go.
+void find_limbs_outside(const Model& m, const StateView& S, uint32_t s, uint8_t* out);
+
 // ---- Per-sheet substep passes, called by step_sheets_substep in this order ----
 // Stage A inertia, anchored particles, external forces and the damped Verlet advance.
 void advance_sheet_free_motion(const Model& m, const StateView& S, uint32_t s, float h, float inv_h, const StepRuntimeOpts& opts);
 // Broad phase: swept AABB pre-filter of the colliders.
-void gather_sheet_active_colliders(const Model& m, const StateView& S, uint32_t s, SheetActiveColliders& act);
+void gather_sheet_active_colliders(const Model& m, const StateView& S, uint32_t s, const uint8_t* let_go, SheetActiveColliders& act);
 // One XPBD iteration over the constraint table followed by real-node pin blending.
 void project_sheet_constraints(const Model& m, const StateView& S, uint32_t s, float inv_h2);
 // Particle and edge collision projection of one XPBD iteration.
 void resolve_sheet_collisions(const Model& m, const StateView& S, uint32_t s, const SheetActiveColliders& act, const StepRuntimeOpts& opts);
 // MIYURA_SHEET_FLAG_MOVING_BODY, after the last iteration: no warp edge stays longer than a little over its rest length.
-void limit_sheet_stretch(const Model& m, const StateView& S, uint32_t s);
+void limit_sheet_stretch(const Model& m, const StateView& S, uint32_t s, const SheetActiveColliders& act);
 // Then, once: the speed that still lengthens the edges at that limit is taken out by pulls along them, felt by both ends, so
 // what hangs keeps its weight on the cloth above it and on what that lies over.
 void stop_sheet_stretch(const Model& m, const StateView& S, uint32_t s);
+// How long the edge from `from` along dir is left whose lower end, particle k, is to be cut back to len: a little more, up to
+// `most`, where len would end inside an active capsule.
+float clear_length(const Model& m, const StateView& S, uint32_t s, const SheetActiveColliders& act, uint32_t k, V3 from, V3 dir, float len,
+                   float most);
 // Contact velocity response, ground, secondary warp pass and residual diagnostic.
 void settle_sheet_contacts(const Model& m, const StateView& S, uint32_t s, float h, float inv_h, float inv_h2, const StepRuntimeOpts& opts);
 // Update curved surface-normal bone lattice transforms.

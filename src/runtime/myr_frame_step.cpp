@@ -291,6 +291,9 @@ MiyuraStatus run_step(MiyuraInstance* inst, const MiyuraFrameInput* input, Miyur
             float acc = S.hdr->accumulator_sec + dt_eff;
             // Small tolerance (1e-5 * dt_fix) ensures exact dt_in == 1/60s always executes 1 step cleanly
             const float eps_fix = dt_fix * 1.0e-5f;
+            // TODO: a frame shorter than dt_fix can get no substep (at 90 frames a second and 1/60 s every third). Its output is the
+            // last pose again, with nothing interpolated: the rig then turns the bodies rigidly with their roots for that frame, and
+            // they lag again in the next. Interpolating the last two poses would cost up to one dt_fix of delay.
             while ((acc + eps_fix) >= dt_fix && n_sub < m.time.max_substeps) {
                 acc = acc - dt_fix;
                 if (acc < 0.0f) acc = 0.0f;

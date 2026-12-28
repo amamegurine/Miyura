@@ -161,7 +161,7 @@ void apply_sheet_guard_to_chain(const Model& m, const StateView& S, uint32_t cha
             if (((ch.node_exclude_global_mask | ~nodes) & (1ULL << i)) != 0ULL) continue;
 
             const V3 pn = S.p[b + i];
-            const float margin = sh.thickness + nd.radius;
+            const float margin = sh.thickness + nd.guard_radius;
             const float pad = margin + 0.05f;
             if (pn.x < (smin.x - pad) || pn.x > (smax.x + pad) ||
                 pn.y < (smin.y - pad) || pn.y > (smax.y + pad) ||
@@ -251,8 +251,9 @@ void apply_sheet_guard_to_chain(const Model& m, const StateView& S, uint32_t cha
                 S.p[b + i] = target;
                 S.p_prev[b + i] = add(S.p_prev[b + i], shift);
                 if (moving) {  // the strand solve holds this plane, whatever collider the node touched before
-                    rod_set_plane(contacts.rod, i, n_side, dot(n_side, target),
-                                  sheet_surface_velocity(m, S, sh, tri, w, opts.surface.inv_h), true);
+                    const RodPlane pl{n_side, dot(n_side, target), sheet_surface_velocity(m, S, sh, tri, w, opts.surface.inv_h),
+                                      kRodFromSheet};
+                    rod_merge_plane(contacts.rod.plane[i], contacts.rod.planes[i], pl);
                 }
                 if (contacts.hit[i] == 0u) {
                     contacts.hit[i] = 1u;
@@ -264,6 +265,8 @@ void apply_sheet_guard_to_chain(const Model& m, const StateView& S, uint32_t cha
                 }
                 cs.hit_counts[MIYURA_HIT_SHEET_GUARD] += 1u;
                 cs.saturation_mask |= MIYURA_SAT_COLLIDER_HIT;
+                // TODO: 4 is MIYURA_RESID_SHEET_WARP by name, the guard's own channel is MIYURA_RESID_SHEET_GUARD (6). The warp
+                // error of a sheet goes to 0, the chains' segment length, and the two mix in the statistics of all bodies.
                 if (opts.diag_residuals && pen > cs.max_residual[4]) {
                     cs.max_residual[4] = pen;
                     cs.residual_mask |= (1u << 4);

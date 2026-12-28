@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 amamegurine
 // SPDX-License-Identifier: MPL-2.0
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -8,6 +9,7 @@
 #include "miyura/miyura.h"
 #include "rig_human_synth.h"
 #include "tfw.h"
+#include "topo/rigmodel.h"
 
 namespace {
 
@@ -404,6 +406,34 @@ TEST(r42_turned_box_matches_swapped_extents) {
         for (size_t i = 0; i + 1 < a.size() && i + 1 < b.size(); ++i) worst = std::fmax(worst, std::fabs(a[i] - b[i]));
         CHECK(worst < 1e-4f);
         CHECK(!same_bits(std::vector<float>(a.begin(), a.end() - 1), none));
+    }
+}
+
+// At rest the rig measures a tapered capsule as the core does in motion, or the first step pushes what the build cleared.
+TEST(tapered_capsule_at_rest_is_the_hull_of_its_end_spheres) {
+    const double radii[][3] = {{0.08, 0.05, 0.40}, {0.10, 0.05, 0.12}, {0.03, 0.09, 0.20}, {0.10, 0.03, 0.05}, {0.03, 0.10, 0.05}};
+    for (const double* t : radii) {
+        miyura_rig::Collider c;
+        c.kind = MIYURA_COLLIDER_TAPERED_CAPSULE;
+        c.a = miyura_rig::v3(0.0, 0.0, 0.0);
+        c.b = miyura_rig::v3(0.0, t[2], 0.0);
+        c.radii = miyura_rig::v3(t[0], t[1], 0.0);
+        double worst = 0.0;
+        for (int i = 0; i < 40; ++i)
+            for (int j = 0; j < 12; ++j) {
+                const miyura_rig::V3 p = miyura_rig::v3(0.01 + 0.014 * j, -0.12 + (t[2] + 0.24) * i / 39.0, 0.02);
+                double best = 1.0e9;
+                for (int k = 0; k <= 4000; ++k) {
+                    const double s = k / 4000.0;
+                    best = std::min(best, miyura_rig::len3(p - miyura_rig::v3(0.0, s * t[2], 0.0)) - (t[0] + s * (t[1] - t[0])));
+                }
+                miyura_rig::V3 n;
+                const double d = miyura_rig::collider_depth(c, p, 1.0, 0.01, n);
+                worst = std::max(worst, std::fabs(d - (0.01 - best)));
+                CHECK(std::fabs(miyura_rig::len3(n) - 1.0) < 1.0e-9);
+            }
+        if (worst > 1.0e-6) std::printf("  radii %g / %g over %g m: off by %.3f mm\n", t[0], t[1], t[2], worst * 1000.0);
+        CHECK(worst <= 1.0e-6);
     }
 }
 

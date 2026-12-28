@@ -8,7 +8,7 @@
   - 源文件 LF 换行
   - Rig ABI 2.0：宿主源码只调用公开头文件里存在的 miyura_rig_* 函数与 MIYURA_RIG_* 常量；胶水头只依赖公开头文件
   - 暂存副本（miyura_rig.h、default_presets.json、naming_rules.json）与仓库原件逐字节一致；插件内没有旧名残留
-  - 插件版本 0.1.2
+  - 插件版本 0.1.3
 """
 import json
 import os
@@ -98,7 +98,7 @@ for inc in includes:
     check(inc in std_ok or inc == "miyura_rig/miyura_rig.h", "MiyuraRigGlue.h may include only the public rig header and the standard library: " + inc)
 check("miyura_rig/miyura_rig.h" in includes, "MiyuraRigGlue.h must include the public rig header")
 check("UE_LOG" not in glue and "CoreMinimal" not in glue, "MiyuraRigGlue.h must stay engine independent")
-check(re.search(r'"VersionName"\s*:\s*"0\.1\.2"', read(os.path.join(plugin_dir, "MiyuraUE.uplugin"))) is not None, "uplugin VersionName must be 0.1.2")
+check(re.search(r'"VersionName"\s*:\s*"0\.1\.3"', read(os.path.join(plugin_dir, "MiyuraUE.uplugin"))) is not None, "uplugin VersionName must be 0.1.3")
 
 # ---- staged third-party copies must be byte-identical to the originals (they are produced by tools\build_ue5_plugin.cmd stage)
 staged = [

@@ -203,6 +203,7 @@ void group_sheet_chains(const ModelInputs& in, double H, const std::vector<uint3
             i = j;
         }
     }
+    // TODO: two straight layers at one height with the same rows interleave into one sheet: only flared rings ask the skin.
     // column order: ring by azimuth about the roots' centroid, open sheets laterally
     for (Cand& cd : cands) {
         SheetGroup& g = cd.g;
@@ -274,6 +275,12 @@ void group_sheet_chains(const ModelInputs& in, double H, const std::vector<uint3
     // kMinFlaredColumns of them, and every neighbouring pair is joined by the skin but at most kMaxOpenings, where it is cut
     // open. Anything else, a missing skin and a v2 asset stay plain chains. Which columns are joined is kept on the chains
     // (the next column's root bone), and a compact asset rebuilds from that without a skin.
+    // TODO: a short party dress fails this and is a good case for a looser rule (make a synthetic skeleton of it): 6 places 15 to
+    // 18 cm apart, each with 3 columns at the same place for 3 layers, the side ones on the hips, front and back on the left and
+    // the right thigh. As strips the columns do not know each other: a hip twist leaves the front behind while the thighs
+    // stand still, and a step puts a thigh 42 mm through the cloth between two columns, though no bone is inside. With the cloth
+    // preset assigned by hand it is cut into a left and a right sheet, 7 and 6 columns, stiff (it sways 1 cm, 10 when softened), the
+    // step goes as deep, and the inner layer shows through the outer one: the layers need a sheet each.
     constexpr size_t kMinFlaredColumns = 6, kMaxOpenings = 2;
     std::vector<uint8_t> apart(chains.size(), 0u);  // accepted flared ring: an opening after this column
     {

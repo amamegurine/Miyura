@@ -204,6 +204,7 @@ MiyuraStatus build_model_into(const MiyuraModelDesc* desc, Model& m, SheetVirtua
             np.cone_pos_z = norm_zero_f32(ns.cone_limit_pos_z);
             np.cone_neg_z = norm_zero_f32(ns.cone_limit_neg_z);
             np.max_angular_speed = norm_zero_f32(ns.max_angular_speed);
+            np.guard_radius = (ns.flags & MIYURA_NODE_FLAG_GUARD_RADIUS) ? norm_zero_f32(ns.guard_radius) : np.radius;
             m.nodes.push_back(np);
         }
         total_nodes += src.node_count;

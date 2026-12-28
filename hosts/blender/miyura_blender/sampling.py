@@ -194,6 +194,17 @@ class Skeleton:
                  for s, x, q, cs in zip(self.names, bones, pbones, cons)]
         self.entries = (b.BoneEntry * n)(*[(s.encode(), len(s.encode()), par, f) for s, par, f in zip(self.names, self.parent, flags)])
 
+    def unmark_skinned_ends(self, skin):
+        """Drop the end mark of leaf bones that carry skin. mmd_tools marks every bone without a display target; where the author
+        left out the weightless end bone that is the last bone of the strand itself, and the mark took it out: the left twintail
+        of a model hung a bone shorter than the right one, and strands of two bones stayed rigid. Marks further up stay: they
+        are the roots of accessories, and of hair, that sit still on the head."""
+        carries = np.zeros(len(self.names), bool)
+        carries[skin[2][skin[3] > 0]] = True
+        carries[[q for q in self.parent if q >= 0]] = False
+        for i in np.flatnonzero(carries):
+            self.entries[int(i)].flags &= ~8
+
     def desc(self):
         d = b.new(b.SkeletonDesc)
         d.bone_count, d.bones = len(self.names), b.ct.addressof(self.entries)
@@ -325,9 +336,11 @@ def build_pipeline(lib, arm, p, rules=None, presets=None):
         lib.set_host_convention(ctx, b.by(host_convention(bpy.context.scene.unit_settings.scale_length if bpy.context else 1.0)))
         with rest_pose(arm):
             sk = Skeleton(arm)
+            skin = skin_arrays(arm, sk.index) if getattr(p, "mesh_fit", True) else None
+            if skin is not None:
+                sk.unmark_skinned_ends(skin)
             lib.load_skeleton(ctx, b.by(sk.desc()))
             lib.set_world_up(ctx, (b.D * 3)(*[float(v) for v in getattr(p, "world_up", (0.0, 0.0, 1.0))]))
-            skin = skin_arrays(arm, sk.index) if getattr(p, "mesh_fit", True) else None
             # native colliders and PMX rigid bodies are read at the rest pose
             colliders, missing = decl.scene_colliders(p, arm, sk, bpy.data.objects) if lib.has("add_collider") else ([], [])
             physics = decl.pmx_bodies(bpy.data.objects, sk) if getattr(p, "use_pmx", False) and lib.has("set_physics_rig") else None

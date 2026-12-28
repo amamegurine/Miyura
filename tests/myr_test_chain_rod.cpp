@@ -45,6 +45,8 @@ P3 arc60(uint32_t i) {  // of 43 segments
     return {std::sin(a), -std::cos(a), 0.0f};
 }
 
+P3 along(uint32_t) { return {0.0f, 0.0f, 1.0f}; }
+
 P3 slope(uint32_t) {
     const float l = std::sqrt(1.0f + 0.15f * 0.15f);
     return {1.0f / l, -0.15f / l, 0.0f};
@@ -637,6 +639,166 @@ TEST(a_strand_in_a_wedge_of_two_capsules_is_in_neither_and_still) {
                     static_cast<double>(r.top_speed()));
         CHECK(d < 0.0005f);             // measured 0.02 mm
         CHECK(r.top_speed() < 0.001f);  // measured 0
+    }
+}
+
+// Two capsules that overlap, side by side: a strand along them lies in the crease and touches both with every node. The pair
+// sways, so each of them pushes the strand towards the other in turn.
+TEST(a_strand_in_the_crease_of_two_capsules_is_in_neither) {
+    for (const float rate : {3.0f, 12.0f}) {
+        for (const float speed : {0.0f, 0.5f, 1.5f}) {
+            Strand st(10u, 0.5f, along);
+            st.chain().stiffness_rate = rate;
+            st.chain().damping_rate = 1.8f * rate;
+            for (MiyuraChainNodeDesc& nd : st.mb.nodes[0]) nd.radius = 0.01f;
+            st.mb.nodes[0][0].rest_local_pos[2] = -0.25f;
+            const P3 a0{-0.04f, -0.10f, -0.4f}, b0{-0.04f, -0.10f, 0.4f}, a1{0.04f, -0.10f, -0.4f}, b1{0.04f, -0.10f, 0.4f};
+            add_capsule_slot(st, a0, b0, 0.06f);
+            add_capsule_slot(st, a1, b1, 0.06f);
+            Run r(st);
+            r.coll_at = {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+            r.steps(120u);
+            float deep = 0.0f;
+            for (uint32_t f = 1u; f <= 240u; ++f) {
+                const float x = 0.04f * std::sin(speed / 0.04f * static_cast<float>(f) / 60.0f);  // this fast at most
+                r.coll_at[0].x = r.coll_at[1].x = x;
+                r.step();
+                deep = std::max(deep, depth_in(r, {a0.x + x, a0.y, a0.z}, {b0.x + x, b0.y, b0.z}, 0.06f));
+                deep = std::max(deep, depth_in(r, {a1.x + x, a1.y, a1.z}, {b1.x + x, b1.y, b1.z}, 0.06f));
+            }
+            std::printf("  rate %.0f, %.1f m/s: at most %.2f mm inside, speed %.5f m/s\n", static_cast<double>(rate),
+                        static_cast<double>(speed), static_cast<double>(1000.0f * deep), static_cast<double>(r.top_speed()));
+            CHECK(deep < 0.002f);
+            if (speed == 0.0f) CHECK(r.top_speed() < 0.001f);
+        }
+    }
+}
+
+// A capsule pushes a strand with a bend limit sideways. Bending a little at every joint clears it, so the limit is no reason
+// to put a node back inside. `bend` is the largest deflection of a joint over its limit.
+struct Pushed {
+    float deep, bend, still;  // still: the furthest a node goes in a frame at the end, m
+};
+Pushed push_limited_strand(float limit, float height, float speed, uint32_t flags) {
+    Strand st(10u, 0.5f, down);
+    st.chain().stiffness_rate = 6.0f;
+    st.chain().damping_rate = 10.0f;
+    st.chain().flags |= MIYURA_CHAIN_FLAG_ANGLE_LIMIT | flags;
+    st.chain().angle_limit_softness = 0.2f;
+    for (uint32_t i = 1u; i < st.n; ++i) {
+        MiyuraChainNodeDesc& nd = st.mb.nodes[0][i];
+        nd.radius = 0.01f;
+        nd.flags |= MIYURA_NODE_FLAG_HAS_LOCAL_CONE;
+        nd.cone_limit_pos_x = nd.cone_limit_neg_x = nd.cone_limit_pos_z = nd.cone_limit_neg_z = limit;
+    }
+    add_capsule_slot(st, {-0.2f, -height, -0.3f}, {-0.2f, -height, 0.3f}, 0.06f);
+    Run r(st);
+    r.coll_at = {{0.0f, 0.0f, 0.0f}};
+    r.steps(10u);
+    Pushed out{0.0f, 0.0f, 0.0f};
+    std::vector<P3> last(st.n);
+    for (uint32_t f = 1u; f <= 420u; ++f) {
+        const float x = std::min(0.23f, speed * static_cast<float>(f) / 60.0f);
+        r.coll_at[0].x = x;
+        r.step();
+        out.deep = std::max(out.deep, depth_in(r, {-0.2f + x, -height, -0.3f}, {-0.2f + x, -height, 0.3f}, 0.06f));
+        P3 was{0.0f, -1.0f, 0.0f}, from = r.pos(0u);
+        for (uint32_t i = 1u; i < st.n; ++i) {
+            const P3 p = r.pos(i);
+            const P3 d{(p.x - from.x) / st.seg, (p.y - from.y) / st.seg, (p.z - from.z) / st.seg};
+            const float c = d.x * was.x + d.y * was.y + d.z * was.z;
+            out.bend = std::max(out.bend, std::acos(std::min(1.0f, std::max(-1.0f, c))) - limit);
+            was = d;
+            from = p;
+            const P3 g{p.x - last[i].x, p.y - last[i].y, p.z - last[i].z};
+            if (f > 390u) out.still = std::max(out.still, std::sqrt(g.x * g.x + g.y * g.y + g.z * g.z));
+            last[i] = p;
+        }
+    }
+    return out;
+}
+
+TEST(the_bend_limit_does_not_put_a_node_back_into_a_collider) {
+    for (const float limit : {0.25f, 0.4f}) {
+        for (const float height : {0.20f, 0.30f}) {
+            for (const float speed : {0.3f, 1.0f}) {
+                for (const uint32_t flags : {0u, static_cast<uint32_t>(MIYURA_CHAIN_FLAG_CONE_CUSHION)}) {
+                    const Pushed p = push_limited_strand(limit, height, speed, flags);
+                    std::printf("  limit %.2f, %.0f mm down, %.1f m/s, cushion %d: %.2f mm inside, %.3f rad over the limit, moves %.3f mm a frame at the end\n",
+                                static_cast<double>(limit), static_cast<double>(1000.0f * height), static_cast<double>(speed),
+                                flags != 0u ? 1 : 0, static_cast<double>(1000.0f * p.deep), static_cast<double>(p.bend),
+                                static_cast<double>(1000.0f * p.still));
+                    CHECK(p.deep < 0.002f);
+                    CHECK(p.bend < 0.02f);
+                    CHECK(p.still < 0.00002f);
+                }
+            }
+        }
+    }
+}
+
+// A long strand with bend limits lies on the ground while its root turns and a foot and a leg sweep through its lower half, all at
+// random. Returns the top speed of a node, m/s.
+float sweep_limited_strand(uint32_t seed) {
+    uint32_t q = seed * 2654435761u + 12345u;
+    auto rnd = [&](float a, float b) {
+        q = q * 1664525u + 1013904223u;
+        return a + (b - a) * static_cast<float>((q >> 8) & 0xffffu) / 65535.0f;
+    };
+    const float cone = rnd(0.15f, 0.8f), softness = rnd(0.0f, 1.0f), frames = rnd(40.0f, 240.0f);
+    const float r_shape = rnd(0.0f, 1.0f), length = rnd(0.6f, 1.3f);
+    const uint32_t segments = static_cast<uint32_t>(rnd(12.0f, 30.9f));
+    Strand st(segments, length, r_shape > 0.5f ? curved : helix);
+    st.chain().stiffness_rate = 24.0f;  // the twintail preset
+    st.chain().damping_rate = 43.2f;
+    st.chain().gravity_scale = 0.55f;
+    st.chain().root_linear_inertia_scale = 0.6f;
+    st.chain().root_angular_inertia_scale = 0.85f;
+    st.chain().angle_limit_softness = softness;
+    st.chain().flags |= MIYURA_CHAIN_FLAG_ANGLE_LIMIT | MIYURA_CHAIN_FLAG_GROUND | MIYURA_CHAIN_FLAG_RELATIVE_CONTACT;
+    for (uint32_t i = 1u; i < st.n; ++i) {
+        MiyuraChainNodeDesc& nd = st.mb.nodes[0][i];
+        nd.radius = 0.015f;
+        nd.stiffness_mul = nd.damping_mul = 2.5f - 1.5f * static_cast<float>(i) / 20.0f;
+        nd.flags |= MIYURA_NODE_FLAG_HAS_LOCAL_CONE;
+        nd.cone_limit_pos_x = nd.cone_limit_neg_x = nd.cone_limit_pos_z = nd.cone_limit_neg_z = cone;
+    }
+    const float ground = rnd(-0.95f, -0.6f), foot = rnd(0.04f, 0.07f), leg = rnd(0.04f, 0.07f);
+    st.mb.ground.flags = MIYURA_GROUND_FLAG_ENABLED | MIYURA_GROUND_FLAG_TANGENT_FRICTION;
+    st.mb.ground.normal[1] = 1.0f;
+    st.mb.ground.offset = ground;
+    st.mb.ground.stiffness_scale = 1.0f;
+    st.mb.ground.static_friction = 0.6f;
+    st.mb.ground.dynamic_friction = 0.42f;
+    add_capsule_slot(st, {-0.1f, ground + foot, 0.0f}, {0.1f, ground + foot, 0.0f}, foot);
+    const float lean_x = rnd(-0.1f, 0.1f), lean_z = rnd(-0.2f, 0.2f);
+    add_capsule_slot(st, {0.0f, ground + 0.05f, 0.0f}, {lean_x, ground + 0.45f, lean_z}, leg);
+    const float x0 = rnd(-0.5f, 0.5f), z0 = rnd(-0.5f, 0.5f), x1 = rnd(0.0f, 0.5f), z1 = rnd(-0.3f, 0.3f);
+    const float turn = rnd(-2.5f, 2.5f), dx = rnd(-0.1f, 0.1f), dz = rnd(-0.1f, 0.1f);
+    Run r(st, 4u);
+    r.coll_at = {{x0, 0.0f, z0}, {x0 + dx, 0.0f, z0 + dz}};
+    r.steps(120u);
+    float top = 0.0f;
+    for (uint32_t f = 0u; f < 420u; ++f) {
+        const float t = std::min(1.0f, static_cast<float>(f) / frames), e = t * t * (3.0f - 2.0f * t);
+        const float x = x0 + (x1 - x0) * e, z = z0 + (z1 - z0) * e;
+        r.coll_at[0] = {x, 0.0f, z};
+        r.coll_at[1] = {x + dx, 0.0f, z + dz};
+        r.root_turn = turn * e;
+        r.step();
+        top = std::max(top, r.top_speed());
+    }
+    return top;
+}
+
+TEST(a_long_limited_strand_swept_over_the_ground_is_not_flung_off) {
+    // The solve with the bend limits did not converge in these, and the strand went off at 6 to 12 m/s, the speed cap.
+    // TODO: 93 of 3000 such sweeps still pass 5 m/s, about as many as before the solve knew the limits (85): the solve without
+    // them does not always converge either.
+    for (const uint32_t seed : {65u, 139u, 184u, 229u, 726u, 950u, 987u, 1049u}) {
+        const float v = sweep_limited_strand(seed);
+        std::printf("  sweep %u: %.1f m/s at most\n", seed, static_cast<double>(v));
+        CHECK(v < 3.0f);
     }
 }
 

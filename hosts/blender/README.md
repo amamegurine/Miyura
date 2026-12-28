@@ -4,10 +4,10 @@ Blender add-on for secondary motion on hair, ribbons, skirts and accessories: li
 
 | Item | Value |
 |---|---|
-| Version | Add-on 0.1.2, Rig ABI 2.1 (core ABI 2.1) |
+| Version | Add-on 0.1.3, Rig ABI 2.1 (core ABI 2.1) |
 | Assets | Writes `miyura.asset/3` (compact by default, full on request); reads `/3` and `/2`; `/1` goes through migration |
 | Platform | Windows x64, `lib/miyura.dll` bundled |
-| Blender | Minimum 4.5.0; tested on 4.5.5 LTS and 5.3.1 |
+| Blender | Minimum 4.5.0; 0.1.3 is tested on 4.5.5 LTS, 5.3.1 was last tested with 0.1.2 |
 | Panel language | Chinese |
 | License | GPL-3.0-or-later; the bundled `miyura.dll` is MPL-2.0, the preset JSON MIT |
 
@@ -20,7 +20,7 @@ tools\build.cmd msvc Release
 tools\package_blender.cmd
 ```
 
-- Output: `build\dist\miyura_blender-0.1.2-windows-x64.zip`. Its root is the extension root.
+- Output: `build\dist\miyura_blender-0.1.3-windows-x64.zip`. Its root is the extension root.
 - Contents: the `.py` files, `blender_manifest.toml`, `NOTICE.txt`, `lib/miyura.dll` and `presets/`.
 - Size: the package sources (without the DLL) stay under 1024 KB; a test checks it.
 - With `MIYURA_BLENDER_EXE` set, packaging also runs `blender --command extension validate`.
@@ -74,11 +74,11 @@ Main sections:
 
 | Form | Use | On load |
 |---|---|---|
-| Compact (default) | Everyday saving, small | Rebuilt from the bone geometry in its recipe and checked against the three digests. Needs the same rule version and built-in presets, otherwise refused (425) |
+| Compact (default) | Everyday saving, small | Rebuilt from the bone geometry in its recipe and checked against the three digests. Needs the same built-in presets (425). An asset of an older rule version loads when it rebuilds to the same model; otherwise, or when its rules are newer, it is refused (426) |
 | Full | Long-term delivery, independent of the rule version | Runs the stored model. Also carries its edit state (the compact recipe, `recipe`), optional |
 
 - Export from Bake and asset > Export `.miyura`, with the options Full form and Hex floats. With an asset in use, export writes that asset (the full form byte for byte) instead of a new analysis.
-- With an asset in use the session is built from it and panel edits do not reach the session (asset mode is read-only). Turning a loaded asset back into panel settings is planned for 0.1.3.
+- With an asset in use the session is built from it and panel edits do not reach the session (asset mode is read-only). Turning a loaded asset back into panel settings is not possible yet.
 - Load by ticking Use `.miyura` asset. A capability report comes first; `/3` and `/2` load directly, `/1` see below.
 - PMX and VRM takeover results travel with the asset; other hosts do not read the source files.
 - Both forms bind to the current skeleton by bone name and check only bone heads and frames (refused from 1 mm by default, code 424), not tails, so both forms load in Unreal Engine.
@@ -94,7 +94,7 @@ Main sections:
 ## Projects from 0.1.1
 
 - To reproduce 0.1.1 results exactly, install the archived 0.1.1 add-on (with its DLL) from the release page.
-- To move to 0.1.2, open the file; the panel reports 0.1.1 data. Click **Migrate 0.1.1 data**.
+- To move to 0.1.3, open the file; the panel reports 0.1.1 data. Click **Migrate 0.1.1 data**.
   - Version 1 presets become schema 2. Reference bones, X2 links, collision filters and world up from the advanced text block become panel declarations; settings that cannot be kept are listed.
   - A version 1 `.miyura` with an editor binding is rebuilt on the current skeleton and written as `*_v3.miyura`; the original is left as it is.
   - The original text stays in the scene; the report goes to Diagnostics.
@@ -116,7 +116,7 @@ python tools\blender_smoke.py "<path to blender.exe>" [zip or directory]
 | Blender | Status |
 |---|---|
 | 4.5.5 LTS | Smoke test passes; cross-host check with Unreal Engine 5.8.3 passes |
-| 5.3.1 | Smoke test passes; its side of the cross-host check is bit-identical to 4.5.5 |
+| 5.3.1 (with 0.1.2) | Smoke test passes; its side of the cross-host check is bit-identical to 4.5.5 |
 | 4.4.x and older | Not supported (manifest minimum 4.5.0) |
 
 ## Known limitations

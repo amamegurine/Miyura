@@ -5,12 +5,22 @@
 #include "AnimNode_MiyuraRig.h"
 #include "Animation/AnimClassInterface.h"
 #include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 
 FAnimNode_MiyuraRig* UMiyuraRigLibrary::FindNode(UAnimInstance* AnimInstance)
 {
 	if (!AnimInstance)
 	{
 		return nullptr;
+	}
+	// A worker may be evaluating the node right now: finish that evaluation first, as the engine does when the game thread
+	// asks for an instance's proxy. The caller then has the node to itself until the component's next update.
+	if (IsInGameThread())
+	{
+		if (USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(AnimInstance->GetOuter()))
+		{
+			Component->HandleExistingParallelEvaluationTask(/*bBlockOnTask=*/true, /*bPerformPostAnimEvaluation=*/true);
+		}
 	}
 	if (IAnimClassInterface* CI = IAnimClassInterface::GetFromClass(AnimInstance->GetClass()))
 	{

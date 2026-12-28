@@ -26,12 +26,12 @@ void collide_chain(const Model& m, const StateView& S, uint32_t c, const StepRun
         coll_norm_node[i] = v3_zero();
         contacts.vel[i] = v3_zero();
     }
-    // MIYURA_CHAIN_FLAG_MOVING_BODY: the strand solve holds the plane of a node's last contact
+    // MIYURA_CHAIN_FLAG_MOVING_BODY: the strand solve holds the planes of a node's contacts
     const bool moving = (ch.flags & MIYURA_CHAIN_FLAG_MOVING_BODY) != 0u;
     if (moving) {
         for (uint32_t i = 0u; i < N; ++i) {
             contacts.rod.came[i] = S.p[b + i];
-            contacts.rod.held[i] = 0u;
+            contacts.rod.planes[i] = 0u;
         }
     }
     const bool rel_contact = (ch.flags & MIYURA_CHAIN_FLAG_RELATIVE_CONTACT) != 0u;
@@ -85,7 +85,8 @@ void collide_chain(const Model& m, const StateView& S, uint32_t c, const StepRun
                 if (moving && cset.count > planes_before) {
                     const HalfSpaceContact& pl = cset.planes[cset.count - 1u];
                     const V3 x_c = sub(S.p[b + i], mul(nd.radius, pl.normal));
-                    rod_set_plane(contacts.rod, i, pl.normal, pl.rhs, collider_surface_velocity(S, k, x_c, opts.surface), false);
+                    rod_merge_plane(contacts.rod.plane[i], contacts.rod.planes[i],
+                                    RodPlane{pl.normal, pl.rhs, collider_surface_velocity(S, k, x_c, opts.surface), k});
                 }
                 cs.hit_counts[MIYURA_HIT_COLLIDER_POINT] += hp;
                 cs.hit_counts[MIYURA_HIT_COLLIDER_SWEPT] += hs;

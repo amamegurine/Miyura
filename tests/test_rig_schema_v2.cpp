@@ -10,7 +10,7 @@
 
 namespace {
 
-const char* kV1Message = "Schema v1 is not supported in Miyura v0.1.2; expected schema v2";
+const char* kV1Message = "Schema v1 is not supported in Miyura v0.1.3; expected schema v2";
 
 MiyuraRigError new_err() {
     MiyuraRigError e;

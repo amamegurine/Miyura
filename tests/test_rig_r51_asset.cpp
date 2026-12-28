@@ -701,9 +701,26 @@ TEST(r51b_compact_refusals) {
         u[d] = u[d] == 'a' ? 'b' : 'a';
         refused(u, MIYURA_RIG_ERR_INVALID_ARGUMENT, MIYURA_RIG_CODE_ASSET_DIGEST_MISMATCH, "/editor/miyura_rig/presets/0/digest");
     }
-    // the automatic rule version of this library
-    refused(replace_once(t, "\"rule_version\":2", "\"rule_version\":9"), MIYURA_RIG_ERR_UNSUPPORTED_VERSION,
-            MIYURA_RIG_CODE_UNSUPPORTED_SCHEMA_VERSION, "/editor/miyura_rig/extensions/0/rule_version");
+    // the automatic rule versions: newer rules than this library's are refused, the rebuild is not tried
+    refused(replace_once(t, "\"rule_version\":3", "\"rule_version\":9"), MIYURA_RIG_ERR_UNSUPPORTED_VERSION,
+            MIYURA_RIG_CODE_ASSET_RULE_VERSION, "/editor/miyura_rig/extensions/0/rule_version");
+    {
+        // older rules (0.1.2 wrote 2 for X2 and 1 for the others): the recipe is rebuilt, and loads when the result is the same
+        std::string old = replace_once(t, "\"rule_version\":3", "\"rule_version\":1000");
+        for (int k = 0; k < 3; ++k) old = replace_once(old, "\"rule_version\":2", "\"rule_version\":1");
+        old = replace_once(old, "\"rule_version\":1000", "\"rule_version\":2");
+        MiyuraRigContext* c = host_context(h.human.rig);
+        MiyuraRigError x = new_err();
+        CHECK_EQ(load(c, old, &x), MIYURA_RIG_OK);
+        CHECK(export_text(c, 0u) == t);  // written again it carries this library's versions
+        miyura_rig_destroy(c);
+        // a rebuild that differs names the rules, not the digest or the extension set
+        refused(set_number(old, "\"eff\":", "0.5"), MIYURA_RIG_ERR_UNSUPPORTED_VERSION, MIYURA_RIG_CODE_ASSET_RULE_VERSION,
+                "/editor/miyura_rig/extensions/0/rule_version");
+        refused(replace_once(old, "{\"id\":5,\"mode\":\"inherit\"", "{\"id\":5,\"mode\":\"off\""),
+                MIYURA_RIG_ERR_UNSUPPORTED_VERSION, MIYURA_RIG_CODE_ASSET_RULE_VERSION,
+                "/editor/miyura_rig/extensions/0/rule_version");
+    }
     // the recipe builds something else: the digests (or the extension set) tell
     refused(set_number(t, "\"eff\":", "0.5"), MIYURA_RIG_ERR_INVALID_ARGUMENT, MIYURA_RIG_CODE_ASSET_DIGEST_MISMATCH,
             "/metadata/digests/");

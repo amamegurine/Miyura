@@ -61,6 +61,8 @@ const char* code_message(uint32_t code) {
         case CODE_ASSET_BONE_AMBIGUOUS: return "asset bone name matches more than one bone";
         case CODE_ASSET_REST_MISMATCH: return "host rest geometry differs from the asset";
         case CODE_ASSET_DIGEST_MISMATCH: return "asset digest does not match the model";
+        case CODE_ASSET_RULE_VERSION:
+            return "compact asset of another version of the automatic rules, which this library does not rebuild to the same model";
         case CODE_BAD_SESSION_CONFIG: return "invalid session configuration";
         case CODE_BAD_STEP_OPTIONS: return "invalid step options";
         case CODE_CORE_RUNTIME_ERROR: return "core solver returned an error";

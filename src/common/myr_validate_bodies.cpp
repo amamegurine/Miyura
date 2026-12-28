@@ -99,8 +99,8 @@ MiyuraStatus validate_chains_desc(const MiyuraModelDesc* desc, ErrDetail* e) {
                 return efail(e, MIYURA_ERR_STRUCT_SIZE, sn, MYR_OFF(N, struct_size), ci, ni);
             }
             if ((nd.flags & ~MIYURA_NODE_FLAGS_KNOWN) != 0u) return efail(e, MIYURA_ERR_VALIDATION_FAILED, sn, MYR_OFF(N, flags), ci, ni);
-            // rest_local_pos .. max_angular_speed: 14 consecutive floats from 8
-            const uint32_t nnf = first_nonfinite(&nd, MYR_OFF(N, rest_local_pos), 14u);
+            // rest_local_pos .. guard_radius: 15 consecutive floats from 8
+            const uint32_t nnf = first_nonfinite(&nd, MYR_OFF(N, rest_local_pos), 15u);
             if (nnf != MIYURA_ERROR_NO_FIELD) return efail(e, MIYURA_ERR_NON_FINITE_INPUT, sn, nnf, ci, ni);
             if ((i >= 1u && !(nd.bone_length > 0.0f)) || (i == 0u && nd.bone_length < 0.0f)) {
                 return efail(e, MIYURA_ERR_VALIDATION_FAILED, sn, MYR_OFF(N, bone_length), ci, ni);
@@ -118,6 +118,7 @@ MiyuraStatus validate_chains_desc(const MiyuraModelDesc* desc, ErrDetail* e) {
                 {!in_range(nd.cone_limit_neg_z, 0.0f, pi_lim), MYR_OFF(N, cone_limit_neg_z)},
                 {(nd.flags & MIYURA_NODE_FLAG_LIMIT_ANGULAR_SPEED) && !(nd.max_angular_speed > 0.0f),
                  MYR_OFF(N, max_angular_speed)},
+                {(nd.flags & MIYURA_NODE_FLAG_GUARD_RADIUS) ? nd.guard_radius < 0.0f : nd.guard_radius != 0.0f, MYR_OFF(N, guard_radius)},
             };
             for (const Dom& d : ndom) {
                 if (d.bad) return efail(e, MIYURA_ERR_VALIDATION_FAILED, sn, d.off, ci, ni);

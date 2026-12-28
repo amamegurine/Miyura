@@ -17,6 +17,10 @@ bool context_build(Context& c, uint32_t flags, Error& err) {
     if (!(c.has_asset && !c.asset_colliders.empty()) && !c.fixed_colliders) {
         c.colliders.clear();
         fit_colliders(c.skel, c.skin, c.frame, c.chains, c.ov.only_declared, c.colliders);
+        if (!c.ov.only_declared && c.frame.human) {
+            const std::vector<uint8_t> leg = leg_bones(c.skel, c.frame);
+            for (NativePrim& p : c.prims) p.leg = p.bone >= 0 && leg[static_cast<size_t>(p.bone)] != 0u;
+        }
     }
     ModelInputs in;
     in.conv = &c.conv;

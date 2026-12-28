@@ -125,6 +125,37 @@ void pmx_walk(const Skeleton& sk, const PmxTopo& t, const std::vector<uint32_t>&
     out.push_back(std::move(c));
 }
 
+// Bones that a physical and a non-physical rule both name (Hair_Root, Skirt_Offset, but also Hair_IK, Skirt_Ctrl) are held back,
+// except where that costs a strand its physics. The names do not tell the two kinds apart, their place does:
+// - it carries skin, so it is a part of the garment (a control carries none);
+// - it sits inside a strand, between two bones of it: without it every piece can be too short to swing;
+// - it is the only thing above a strand of a single bone, which is no chain by itself.
+// Everything else stays held: goals and handles beside or below a strand, and a root over a strand that stands without it, which
+// would only gain a hinge above its first bone. In the model survey 391 bones have such names, half of them offset bones.
+void release_named_twice(const std::vector<uint8_t>& twice, Ctx& cx) {
+    const Skeleton& sk = cx.sk;
+    const BodyFrame& fr = cx.fr;
+    const bool skin = fr.skin_known && fr.own_verts.size() == sk.bones.size();
+    auto children = [&](uint32_t b, uint32_t& last) {
+        uint32_t n = 0;
+        for (uint32_t k : sk.children[b])
+            if (cx.eligible[k]) {
+                ++n;
+                last = k;
+            }
+        return n;
+    };
+    uint32_t k = 0, unused = 0;
+    for (uint32_t b : sk.topo) {  // parents first
+        if (!twice[b]) continue;
+        const int32_t p = sk.bones[b].parent;
+        const bool inside = p >= 0 && cx.eligible[static_cast<size_t>(p)] && children(b, k) > 0;
+        if (inside || (skin && fr.own_verts[b] > 0u)) cx.eligible[b] = 1;
+    }
+    for (uint32_t b : sk.topo)
+        if (twice[b] && !cx.eligible[b] && children(b, k) == 1u && children(k, unused) == 0u) cx.eligible[b] = 1;
+}
+
 // The end marker bit if the skeleton's markers can be believed, else 0. A tip has no child bone: an exporter that marks most
 // of the weighted bones that do have children (a converted game model with no tails set) says nothing with the mark, and
 // obeying it would leave the model without a single chain. One model of the survey is like that (0.72 of those bones
@@ -225,8 +256,7 @@ void discover_chains(const Skeleton& sk, const BodyFrame& fr, const RuleSet* rul
     chains.clear();
     const size_t n = sk.bones.size();
     Ctx cx{sk, fr, std::vector<uint8_t>(n, 0), std::vector<uint8_t>(n, 0), std::vector<uint32_t>(n, 0)};
-    std::vector<uint8_t> rule_phys(n, 0);
-    bool any_rule_phys = false;
+    std::vector<uint8_t> rule_phys(n, 0), named_twice(n, 0);
     const uint32_t end_flag = end_marks(sk, fr);
     for (size_t b = 0; b < n; ++b) {
         if (!fr.core.empty() && fr.core[b]) cx.blocked[b] = 1;
@@ -234,10 +264,14 @@ void discover_chains(const Skeleton& sk, const BodyFrame& fr, const RuleSet* rul
         if ((sk.bones[b].flags & (MIYURA_RIG_BONE_HAS_ANIMATION | end_flag)) != 0u) cx.blocked[b] = 1;
         if (!strip_names && rules) {
             const NormalizedName nn = normalize_name(sk.bones[b].name);
-            if (!rules->non_physical.empty() && match_non_physical(*rules, nn).matched) cx.blocked[b] = 1;
             if (!rules->rules.empty() && match_rules(*rules, nn).matched) {
                 rule_phys[b] = 1;
-                any_rule_phys = true;
+            }
+            if (!rules->non_physical.empty() && match_non_physical(*rules, nn).matched) {
+                const bool ex = !fr.excluded.empty() && fr.excluded[b];
+                const bool driven = (sk.bones[b].flags & MIYURA_RIG_BONE_HAS_CONSTRAINT) != 0u;
+                named_twice[b] = rule_phys[b] && !cx.blocked[b] && !ex && !driven ? 1 : 0;
+                cx.blocked[b] = 1;
             }
         }
         // Structural constraints (IK, copy rotation/location, limits) mark rig-driven bones unless explicitly matched as physical.
@@ -246,8 +280,10 @@ void discover_chains(const Skeleton& sk, const BodyFrame& fr, const RuleSet* rul
         cx.eligible[b] = (!cx.blocked[b] && !ex) ? 1 : 0;
     }
     // Safety gate when humanoid body topology was not recognized: never convert an entire unrecognized skeleton
-    // into physics chains. If physical naming rules matched anywhere, keep only those subtrees.
-    if (!fr.human && !strip_names && any_rule_phys) {
+    // into physics chains. Only what a physical naming rule matched is kept, with its subtrees; without a match, or with the
+    // names switched off, nothing is, and the user names the roots. In the model survey such skeletons are bodies in loose
+    // pieces, whose shins, arms and fingers would swing.
+    if (!fr.human) {
         std::vector<uint8_t> in_phys(n, 0);
         for (uint32_t b : sk.topo) {
             const int32_t p = sk.bones[b].parent;
@@ -256,6 +292,7 @@ void discover_chains(const Skeleton& sk, const BodyFrame& fr, const RuleSet* rul
         for (size_t b = 0; b < n; ++b)
             if (!in_phys[b]) cx.eligible[b] = 0;
     }
+    release_named_twice(named_twice, cx);
     for (size_t t = n; t-- > 0;) {
         const uint32_t b = sk.topo[t];
         cx.sub_count[b] = cx.eligible[b] ? 1u : 0u;

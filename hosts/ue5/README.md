@@ -4,7 +4,7 @@
 
 | Item | Value |
 |---|---|
-| Version | Plugin 0.1.2, Rig ABI 2.1 (core ABI 2.1) |
+| Version | Plugin 0.1.3, Rig ABI 2.1 (core ABI 2.1) |
 | Assets | Reads and writes `miyura.asset/3` (compact and full); reads `/2`; `/1` goes through migration |
 | Engine | UE 5.8; tested on 5.8.3 and 5.8.4 |
 | Platform | Win64 |
@@ -96,18 +96,18 @@ Blueprint functions (`Miyura Rig Library`): `Save Rig State` and `Restore Rig St
 | Form | On load |
 |---|---|
 | Full | Runs the stored model; also carries its edit state (the compact recipe, `recipe`), optional |
-| Compact | Rebuilt from the bone geometry in its recipe and checked against the three digests; needs the same rule version and built-in presets, otherwise refused (425) |
+| Compact | Rebuilt from the bone geometry in its recipe and checked against the three digests; needs the same built-in presets (425). An asset of an older rule version loads when it rebuilds to the same model; otherwise, or when its rules are newer, it is refused (426) |
 
 - Both forms bind by bone name and check only bone heads and frames (refused from 1 mm by default, code 424), not tails: Unreal bones have no tails (the glue uses the first child's head), and both forms exported from Blender load.
 - The FBX armature node becomes an extra root bone in Unreal; it does not affect binding.
 - Import and export go through the library, with a capability report on load; `/1` assets see below.
-- With asset text set, the session is built from the asset and Details edits do not reach it (asset mode is read-only); a hot update returns `WRONG_STATE` and the session is rebuilt. Turning an asset back into Details settings is planned for 0.1.3.
+- With asset text set, the session is built from the asset and Details edits do not reach it (asset mode is read-only); a hot update returns `WRONG_STATE` and the session is rebuilt. Turning an asset back into Details settings is not possible yet.
 - A v2 asset carries its host convention; a v2 asset written by Blender uses another buffer layout and is refused (code 400). Use v3 across hosts.
 
 ## Projects from 0.1.1
 
 - To reproduce 0.1.1 results exactly, install the archived 0.1.1 plugin (with its DLL) from the release page.
-- To move to 0.1.2, the asset's **Migration > Legacy Status** lists the 0.1.1 text it holds (rules, presets, asset); press **Migrate Legacy Data**.
+- To move to 0.1.3, the asset's **Migration > Legacy Status** lists the 0.1.1 text it holds (rules, presets, asset); press **Migrate Legacy Data**.
   - Rules and presets become schema 2.
   - A `miyura.asset/1` with an editor binding is rebuilt on the Source Mesh skeleton as a compact `miyura.asset/3`.
   - The original text stays in the Legacy fields; the report is in Migration Report.

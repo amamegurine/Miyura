@@ -51,11 +51,13 @@ void step_sheets_substep(const Model& m, const StateView& S, float h, const Step
 
         const ObjectWorld seen(m, S, opts, static_cast<size_t>(m.chain_count) + s,
                                static_cast<uint32_t>(sh.root_transform_slot));
+        uint8_t let_go[MIYURA_MAX_COLLIDERS];
+        find_limbs_outside(m, *seen.S, s, let_go);
         advance_sheet_free_motion(m, *seen.S, s, h, inv_h, opts);
 
         // ---- Pre-filter active colliders & precompute swept AABBs once per substep (zero heap alloc) ----
         SheetActiveColliders act;
-        gather_sheet_active_colliders(m, *seen.S, s, act);
+        gather_sheet_active_colliders(m, *seen.S, s, let_go, act);
 
         // ---- Deterministic serial XPBD loop (lambda zeroed at substep start) ----
         if (K > 0u) {
@@ -68,9 +70,9 @@ void step_sheets_substep(const Model& m, const StateView& S, float h, const Step
         }
 
         if ((sh.flags & MIYURA_SHEET_FLAG_MOVING_BODY) != 0u) {  // cut, collide what the cut moved, cut again
-            limit_sheet_stretch(m, *seen.S, s);
+            limit_sheet_stretch(m, *seen.S, s, act);
             resolve_sheet_collisions(m, *seen.S, s, act, opts);
-            limit_sheet_stretch(m, *seen.S, s);
+            limit_sheet_stretch(m, *seen.S, s, act);
             stop_sheet_stretch(m, *seen.S, s);
         }
         settle_sheet_contacts(m, *seen.S, s, h, inv_h, inv_h2, opts);

@@ -13,7 +13,7 @@ _Static_assert(sizeof(MiyuraTimeConfig) == 32, "MiyuraTimeConfig size");
 _Static_assert(sizeof(MiyuraGroundPlane) == 48, "MiyuraGroundPlane size");
 _Static_assert(sizeof(MiyuraColliderDesc) == 96, "MiyuraColliderDesc size");
 _Static_assert(sizeof(MiyuraColliderOverride) == 32, "MiyuraColliderOverride size");
-_Static_assert(sizeof(MiyuraChainNodeDesc) == 64, "MiyuraChainNodeDesc size");
+_Static_assert(sizeof(MiyuraChainNodeDesc) == 68, "MiyuraChainNodeDesc size");
 _Static_assert(sizeof(MiyuraChainDesc) == 144, "MiyuraChainDesc size");
 _Static_assert(sizeof(MiyuraWindFieldDesc) == 64, "MiyuraWindFieldDesc size");
 _Static_assert(sizeof(MiyuraModelDesc) == 96, "MiyuraModelDesc size");

@@ -112,9 +112,120 @@ inline float collider_max_radius(const ColliderParam& cp, float r_scale) {
     return max_f(ra, rb);
 }
 
+// Net number of times the segment from a to b leaves the tube of a closed ring, through the cloth or through the opening at the
+// anchored row (mid: the middle of that row). Coming back in counts -1. The hem is open: leaving there is not counted.
+int32_t ways_out(const SheetParam& sh, const V3* p, V3 mid, V3 a, V3 b) {
+    const V3 d = sub(b, a);
+    const V3 lo{min_f(a.x, b.x), min_f(a.y, b.y), min_f(a.z, b.z)}, hi{max_f(a.x, b.x), max_f(a.y, b.y), max_f(a.z, b.z)};
+    int32_t net = 0;
+    auto triangle = [&](V3 t0, V3 t1, V3 t2) {
+        const V3 e1 = sub(t1, t0), e2 = sub(t2, t0);
+        const V3 q = cross(d, e2);
+        const float det = dot(e1, q);
+        if (!(abs_f32(det) > 1.0e-12f)) return;
+        const float inv = 1.0f / det;
+        const V3 w = sub(a, t0);
+        const float u = inv * dot(w, q);
+        if (u < 0.0f || u >= 1.0f) return;
+        const V3 r = cross(w, e1);
+        const float v = inv * dot(d, r);
+        if (v < 0.0f || u + v >= 1.0f) return;
+        const float t = inv * dot(e2, r);
+        if (t < 0.0f || t >= 1.0f) return;
+        net += (det > 0.0f) ? 1 : -1;
+    };
+    const uint32_t C = sh.virt_cols;
+    for (uint32_t c = 0; c < C; ++c) {
+        const uint32_t n = (c + 1u) % C;
+        triangle(mid, p[c], p[n]);
+        for (uint32_t r = 0; r + 1u < sh.virt_rows; ++r) {
+            const V3 q0 = p[r * C + c], q1 = p[r * C + n], q2 = p[(r + 1u) * C + c], q3 = p[(r + 1u) * C + n];
+            const V3 qlo{min_f(min_f(q0.x, q1.x), min_f(q2.x, q3.x)), min_f(min_f(q0.y, q1.y), min_f(q2.y, q3.y)),
+                         min_f(min_f(q0.z, q1.z), min_f(q2.z, q3.z))};
+            const V3 qhi{max_f(max_f(q0.x, q1.x), max_f(q2.x, q3.x)), max_f(max_f(q0.y, q1.y), max_f(q2.y, q3.y)),
+                         max_f(max_f(q0.z, q1.z), max_f(q2.z, q3.z))};
+            if (!aabb_overlap_v3(lo, hi, qlo, qhi)) continue;
+            triangle(q0, q2, q1);
+            triangle(q1, q2, q3);
+        }
+    }
+    return net;
+}
+
 }  // namespace
 
-void gather_sheet_active_colliders(const Model& m, const StateView& S, uint32_t s, SheetActiveColliders& act) {
+// A leg stands in the tube of a skirt and leaves it by the hem. A kick above the waistband takes it out by the top opening, over
+// the front of the skirt: from there every contact pushes the cloth further to the wrong side of it, on the way down too, and
+// the skirt stays shut between the legs. Such a limb lets go of the cloth until its axis runs in the tube again. A raised thigh
+// with the skirt over it is no such case: it leaves by the top and comes back in through the cloth that rises over it. Nor is
+// cloth that sags between two thighs.
+// Legs are the capsules with MIYURA_COLL_FLAG_LEG: one that starts near the anchored row, and those that go on from its end.
+void find_limbs_outside(const Model& m, const StateView& S, uint32_t s, uint8_t* out) {
+    const SheetParam& sh = m.sheets[s];
+    for (uint32_t k = 0; k < m.collider_count; ++k) out[k] = 0u;
+    if (sh.topology_kind != MIYURA_SHEET_TOPO_CLOSED_RING || (sh.flags & MIYURA_SHEET_FLAG_MOVING_BODY) == 0u) return;
+    bool any = false;
+    for (uint32_t k = 0; k < m.collider_count; ++k) any = any || (m.colliders[k].flags & MIYURA_COLL_FLAG_LEG) != 0u;
+    if (!any || sh.collision_layer_mask == 0u) return;
+    const V3* p = S.sheet_p + sh.first_particle;
+    const uint32_t C = sh.virt_cols;
+    const float share = 1.0f / static_cast<float>(C);
+    V3 mid = v3_zero(), hem = v3_zero();  // of the anchored row, and of the last one as it hangs at rest
+    for (uint32_t c = 0; c < C; ++c) {
+        mid = add(mid, mul(share, p[c]));
+        hem = add(hem, mul(share, sheet_attach_point(m, sh, m.sheet_particles[sh.first_particle + (sh.virt_rows - 1u) * C + c],
+                                                     S.root_sub0)));
+    }
+    float ring2 = 0.0f;
+    for (uint32_t c = 0; c < C; ++c) ring2 = max_f(ring2, len2(sub(p[c], mid)));
+    const V3 up = normalize_or(sub(mid, hem), V3{0.0f, 1.0f, 0.0f});
+    const V3 inwards = mul(-0.05f * sqrt_f32(ring2), up);
+    const V3 in = add(mid, inwards);  // just inside the opening
+
+    bool todo[MIYURA_MAX_COLLIDERS];
+    for (uint32_t k = 0; k < m.collider_count; ++k) {
+        const ColliderParam& cp = m.colliders[k];
+        todo[k] = (cp.flags & MIYURA_COLL_FLAG_LEG) != 0u && (cp.layer_mask & sh.collision_layer_mask) != 0u &&
+                  (cp.kind == MIYURA_COLLIDER_CAPSULE || cp.kind == MIYURA_COLLIDER_TAPERED_CAPSULE);
+    }
+    // the capsule not yet looked at that starts nearest to x, within `reach`; its far end
+    auto nearest = [&](V3 x, float reach2, V3* far_end) {
+        uint32_t found = m.collider_count;
+        for (uint32_t k = 0; k < m.collider_count; ++k) {
+            if (!todo[k]) continue;
+            const V3 a = S.coll_sub_a0[k], b = S.coll_sub_b0[k];
+            const float da = len2(sub(a, x)), db = len2(sub(b, x));
+            if (min_f(da, db) < reach2) {
+                reach2 = min_f(da, db);
+                found = k;
+                *far_end = (da <= db) ? b : a;
+            }
+        }
+        return found;
+    };
+    for (;;) {
+        V3 at = in, end{};
+        int32_t net = 0;
+        float reach2 = 2.25f * ring2;  // a hip joint may lie some way below a high waistband
+        for (;;) {
+            const uint32_t k = nearest(at, reach2, &end);
+            if (k == m.collider_count) break;
+            todo[k] = false;
+            const V3 a = S.coll_sub_a0[k], b = S.coll_sub_b0[k];
+            V3 start = (len2(sub(end, a)) > 0.0f) ? a : b;
+            // a hip joint can lie right in the plane of the opening, where rounding would decide: a little further in
+            if (reach2 == 2.25f * ring2) start = add(start, inwards);
+            net += ways_out(sh, p, mid, at, start) + ways_out(sh, p, mid, start, end);
+            if (net != 0) out[k] = 1u;
+            const float r = max_f(m.colliders[k].radii.x, m.colliders[k].radii.y);
+            reach2 = r * r;
+            at = end;
+        }
+        if (reach2 == 2.25f * ring2) return;  // no further leg
+    }
+}
+
+void gather_sheet_active_colliders(const Model& m, const StateView& S, uint32_t s, const uint8_t* let_go, SheetActiveColliders& act) {
     const SheetParam& sh = m.sheets[s];
     const uint32_t bp = sh.first_particle;
     const uint32_t P = sh.particle_count;
@@ -149,7 +260,7 @@ void gather_sheet_active_colliders(const Model& m, const StateView& S, uint32_t 
 
         for (uint32_t ck = 0; ck < m.collider_count; ++ck) {
             const ColliderParam& cp = m.colliders[ck];
-            if ((cp.layer_mask & sh.collision_layer_mask) == 0u) continue;
+            if ((cp.layer_mask & sh.collision_layer_mask) == 0u || let_go[ck] != 0u) continue;
             float r_scale = 1.0f;
             uint64_t ex_mask = 0ULL;
             uint32_t min_row = 0u;
@@ -361,6 +472,7 @@ void resolve_sheet_collisions(const Model& m, const StateView& S, uint32_t s, co
                 if (ru.skip || rv.skip) return;  // an edge into a buried node passes through the surface at rest
                 r_scale = min_f(ru.r_scale, rv.r_scale);
             } else {
+                // TODO: the row of u is not looked at. Only sheets with overrides that name no column get here (v2 assets).
                 if (row_v < active_min_row[ai]) return;
                 if (row_v < 64u && ((active_exclude_mask[ai] & (1ULL << row_v)) != 0ULL)) return;
             }
@@ -436,9 +548,6 @@ void resolve_sheet_collisions(const Model& m, const StateView& S, uint32_t s, co
         }
         // MIYURA_SHEET_FLAG_MOVING_BODY: the edges across as well, row by row, or a limb comes through between two columns.
         // TODO: nothing collides inside a quad: a limb end-on, thinner than the mesh, can still come through its middle.
-        // TODO: every contact pushes to the side of the collider the cloth is on. A leg that got out over the hem of a short
-        // skirt (a high kick) shuts it out for good: the skirt stays between the legs afterwards. Letting go of cloth on a
-        // limb's inner side cured that, but then thighs came through in a squat.
         if ((sh.flags & MIYURA_SHEET_FLAG_MOVING_BODY) != 0u) {
             const uint32_t C = sh.virt_cols;
             const uint32_t across = sh.topology_kind == MIYURA_SHEET_TOPO_CLOSED_RING ? C : C - 1u;
@@ -461,6 +570,42 @@ void resolve_sheet_collisions(const Model& m, const StateView& S, uint32_t s, co
             }
         }
     }
+}
+
+float clear_length(const Model& m, const StateView& S, uint32_t s, const SheetActiveColliders& act, uint32_t k, V3 from, V3 dir, float len,
+                   float most) {
+    const SheetParam& sh = m.sheets[s];
+    const SheetParticleParam& pp = m.sheet_particles[sh.first_particle + k];
+    const uint32_t row = static_cast<uint32_t>(pp.grid_row) / sh.row_stride;
+    for (uint32_t ai = 0; ai < act.count && len < most; ++ai) {
+        if (!act.is_cap[ai]) continue;  // TODO: boxes, ellipsoids and planes: the limit still pulls into those
+        float r_scale = act.rscale[ai];
+        if (act.col_count[ai] != 0u) {
+            const ParticleRule rule = column_rule(m, sh, act, ai, pp);
+            if (rule.skip) continue;
+            r_scale = rule.r_scale;
+        } else if (row < act.min_row[ai] || (row < 64u && ((act.exclude_mask[ai] >> row) & 1ULL) != 0ULL)) {
+            continue;
+        }
+        const uint32_t ck = act.idx[ai];
+        const ColliderParam& cp = m.colliders[ck];
+        const float ra = cp.radii.x * r_scale;
+        const float rb = (cp.kind == MIYURA_COLLIDER_TAPERED_CAPSULE) ? (cp.radii.y * r_scale) : ra;
+        const V3 a = S.coll_sub_a1[ck], b = (cp.kind == MIYURA_COLLIDER_SPHERE) ? a : S.coll_sub_b1[ck];
+        auto inside = [&](float l) {
+            return eval_capsule_sdf(add(from, mul(l, dir)), a, b, ra, rb, sh.thickness, nullptr, nullptr) < -1.0e-5f;
+        };
+        if (!inside(len)) continue;
+        if (inside(most)) return most;
+        float lo = len, hi = most;
+        for (int it = 0; it < 8; ++it) {
+            const float mid = 0.5f * (lo + hi);
+            if (inside(mid)) lo = mid;
+            else hi = mid;
+        }
+        len = hi;
+    }
+    return len;
 }
 
 void settle_sheet_contacts(const Model& m, const StateView& S, uint32_t s, float h, float inv_h, float inv_h2, const StepRuntimeOpts& opts) {

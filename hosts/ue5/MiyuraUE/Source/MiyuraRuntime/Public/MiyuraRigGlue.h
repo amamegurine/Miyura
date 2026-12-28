@@ -363,7 +363,8 @@ namespace MiyuraHost
 		size_t Count() const { return names.size(); }
 	};
 
-	/** Tails are the first child's head; leaves extend their parent's segment and get IS_END. */
+	/** Tails are the first child's head; leaves extend their parent's segment and get IS_END (used only without a skin, see
+	 *  RigRuntime::LoadSkeleton). */
 	inline void FillTails(const std::vector<int32_t>& parents, const std::vector<double>& heads, std::vector<double>& tails,
 	                      std::vector<uint32_t>& flags)
 	{
@@ -531,6 +532,13 @@ namespace MiyuraHost
 		uint64_t reserved0[4];
 	};
 	static_assert(sizeof(FrameStatsRecord) == 192, "core frame stats layout");
+
+	/** Whether the diagnostics take the statistics of the update just made. The core clears its per-call counters on every update,
+	 *  also on one without a substep (no time passed, a pause, a frame shorter than the fixed step): those keep the last step's. */
+	inline bool TakesFrameStats(const FrameStatsRecord& now, bool reset, bool haveStats)
+	{
+		return now.substeps_executed > 0u || reset || !haveStats;
+	}
 
 	/** One extension statistics record (16 B): X2 {active links, pulled pairs, max correction m (float), flags}; X5 {fired
 	 *  policy, fade remaining, jump count, flags}; X9 {candidate pairs, hit pairs, max push m (float), flags}; X12 {static
@@ -779,6 +787,27 @@ namespace MiyuraHost
 		float gustAmplitude = 0.0f;
 		float gustFrequencyHz = 0.6f;
 		bool diagResiduals = false;            // the core fills the residual statistics of this step (diagnostics cost)
+	};
+
+	/** The node's warm-up switch: one request per rising edge. A request that falls on a reset frame waits for the next frame
+	 *  that is not one (a reset frame shows the reset pose, and its step would throw the warm-up away). */
+	struct WarmupRequest
+	{
+		bool latch = false;
+		bool pending = false;
+
+		/** Called once a frame; true when the warm-up is due now */
+		bool Take(bool on, bool resetFrame)
+		{
+			pending = pending || (on && !latch);
+			latch = on;
+			if (!pending || resetFrame)
+			{
+				return false;
+			}
+			pending = false;
+			return true;
+		}
 	};
 
 	/** Write-back plan: every output bone plus the (non-output) descendants whose component transform follows it. */
@@ -1755,13 +1784,18 @@ namespace MiyuraHost
 				return Fail(st, err, "set_host_convention");
 			}
 			const size_t n = sk.Count();
+			// The mark takes a leaf out of its chain. With a skin the rig sees for itself which ends carry no weight and trims them,
+			// and a mark only gets in its way: a column of one skinned bone and an end bone (VRoid short skirts) would be too short
+			// and stay rigid, and a strand without any skin would be simulated instead of skipped. A compact asset brings its own.
+			// TODO: without a skin (mesh fit off, or the skin cache of another skeleton) such a skirt still stays rigid.
+			const uint32_t drop = in.skin && in.skin->VertexCount() > 0 ? MIYURA_RIG_BONE_IS_END : 0u;
 			std::vector<MiyuraRigBoneEntry> entries(n);
 			for (size_t i = 0; i < n; ++i)
 			{
 				entries[i].name = sk.names[i].c_str();
 				entries[i].name_len = sk.names[i].size();
 				entries[i].parent = sk.parents[i];
-				entries[i].flags = sk.flags[i];
+				entries[i].flags = sk.flags[i] & ~drop;
 			}
 			MiyuraRigSkeletonDesc sd;
 			std::memset(&sd, 0, sizeof sd);
